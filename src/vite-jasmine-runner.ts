@@ -207,26 +207,35 @@ export class ViteJasmineRunner extends EventEmitter {
     this.webSocketManager.enableHmr(this.hmrManager);
     await this.hmrManager.start();
 
-    logger.println('📡 WebSocket server ready for real-time test reporting');
-    logger.println('🔥 HMR enabled - file changes will hot reload automatically');
+    logger.println('📡 WebSocket server ready');
     logger.println('👌 Press Ctrl+C to stop the server');
 
+    let shuttingDown = false;
     const onBrowserClose = async () => {
+      if (shuttingDown) return;
       logger.println('🔄 Browser window closed');
       await this.cleanup();
       process.exit(0);
     };
 
-    await this.browserManager.openBrowser(this.config.port!, onBrowserClose);
+    await this.browserManager.openBrowser(this.config.port!, onBrowserClose, { exitOnClose: false });
 
-    process.on('SIGINT', async () => {
+    process.once('SIGINT', async () => {
+      if (shuttingDown) return;
+      shuttingDown = true;
       logger.println('🛑 Stopping HMR server...');
+      await this.browserManager.closeBrowser();
+      logger.println('🔄 Browser window closed');
       await this.cleanup();
       process.exit(0);
     });
 
-    process.on('SIGTERM', async () => {
+    process.once('SIGTERM', async () => {
+      if (shuttingDown) return;
+      shuttingDown = true;
       logger.println('🛑 Received SIGTERM, stopping HMR server...');
+      await this.browserManager.closeBrowser();
+      logger.println('🔄 Browser window closed');
       await this.cleanup();
       process.exit(0);
     });
@@ -280,6 +289,7 @@ export class ViteJasmineRunner extends EventEmitter {
   private async runHeadedBrowserMode(): Promise<void> {
     const server = await this.httpServerManager.startServer();
     let testsCompleted = false;
+    let testSuccess = false;
     this.webSocketManager = new WebSocketManager(this.fileDiscovery, this.config, server, this.consoleReporter);
 
     logger.println('📡 WebSocket server ready for real-time test reporting');
@@ -293,11 +303,12 @@ export class ViteJasmineRunner extends EventEmitter {
       await this.browserManager.closeBrowser();
     };
 
-    this.webSocketManager.on('testsCompleted', ({ coverage }) => {
+    this.webSocketManager.on('testsCompleted', ({ success, coverage }) => {
       if (testsCompleted) {
         return;
       }
       testsCompleted = true;
+      testSuccess = success;
       finishHeadedRun(coverage).catch((error) => {
         logger.error(`❌ Failed to finish headed browser run: ${error}`);
         process.exit(1);
@@ -324,11 +335,12 @@ export class ViteJasmineRunner extends EventEmitter {
 
       await promise;
       await this.cleanup();
+      process.exit(testsCompleted ? (testSuccess ? 0 : 1) : 1);
     };
 
     await this.browserManager.openBrowser(this.config.port!, onBrowserClose);
 
-    process.on('SIGINT', async () => {
+    process.once('SIGINT', async () => {
       if (!testsCompleted) {
         setImmediate(() => {
           logger.clearLine(); logger.printRaw('\n');
@@ -337,8 +349,14 @@ export class ViteJasmineRunner extends EventEmitter {
           logger.printlnRaw("🛑 Tests aborted by user (Ctrl+C)");
         });
       }
+      await this.browserManager.closeBrowser();
       await this.cleanup();
-      process.exit(0);
+      process.exit(testsCompleted ? (testSuccess ? 0 : 1) : 1);
     });
   }
 }
+
+
+
+
+
