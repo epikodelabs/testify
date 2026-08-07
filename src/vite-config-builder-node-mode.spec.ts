@@ -3,7 +3,7 @@ import {
 } from './vite-config-builder';
 
 describe('ViteConfigBuilder Node mode', () => {
-  it('uses a normal multi-entry ESM build instead of SSR mode', () => {
+  it('uses a multi-entry ESM build with Node/SSR resolution semantics', () => {
     const builder =
       new ViteConfigBuilder({
         srcDirs: ['./src'],
@@ -28,7 +28,7 @@ describe('ViteConfigBuilder Node mode', () => {
 
     expect(
       config.build?.ssr,
-    ).toBeUndefined();
+    ).toBeTrue();
 
     expect(
       config.build?.modulePreload,
