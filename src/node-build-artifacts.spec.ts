@@ -27,7 +27,7 @@ describe('NodeBuildArtifacts', () => {
       fs.writeFileSync(
         path.join(
           dir,
-          'forms.spec.js',
+          'forms.spec.mjs',
         ),
         '',
       );
@@ -48,20 +48,20 @@ describe('NodeBuildArtifacts', () => {
       expect(
         artifacts.files,
       ).toEqual([
-        'forms.spec.js',
+        'forms.spec.mjs',
         'shared.js',
       ]);
 
       expect(
         artifacts.specFiles,
       ).toEqual([
-        'forms.spec.js',
+        'forms.spec.mjs',
       ]);
 
       expect(
         artifacts.runnerFile,
       ).toContain(
-        'test-runner.js',
+        'test-runner.mjs',
       );
     } finally {
       fs.rmSync(
