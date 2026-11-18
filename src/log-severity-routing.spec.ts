@@ -1,6 +1,5 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { fileURLToPath } from 'url';
 
 interface SeverityMessage {
   group: string;
@@ -37,7 +36,10 @@ function escapeRegExp(value: string): string {
 }
 
 describe('log severity routing', () => {
-  const srcDir = path.dirname(fileURLToPath(import.meta.url));
+  // Read from the project source tree, like the other convention specs —
+  // import.meta.url points into the build output directory at runtime, where
+  // the .ts sources do not exist.
+  const srcDir = path.resolve(process.cwd(), 'src');
   const messageSource = fs.readFileSync(
     path.join(srcDir, 'log-messages.ts'),
     'utf8',

@@ -67,6 +67,58 @@ describe('ConsoleReporter output sink', () => {
     expect(messages.join('')).toContain('GLOBAL ERRORS');
   });
 
+  it('reports nested afterAll failures delivered via suiteDone', () => {
+    const messages: string[] = [];
+
+    const reporter =
+      new ConsoleReporter({
+        showColors: false,
+        print: (...args) => {
+          messages.push(
+            args.join(''),
+          );
+        },
+      });
+
+    reporter.jasmineStarted({
+      totalTime: 0,
+    });
+
+    reporter.suiteStarted({
+      id: 'suite1',
+      description: 'outer',
+      fullName: 'outer suite',
+    });
+
+    reporter.specDone({
+      id: 'spec1',
+      description: 'one',
+      fullName: 'outer suite one',
+      status: 'passed',
+    });
+
+    // jasmine-core reports nested afterAll failures only through suiteDone().
+    reporter.suiteDone({
+      id: 'suite1',
+      description: 'outer',
+      fullName: 'outer suite',
+      failedExpectations: [{
+        message: 'afterAll boom',
+        globalErrorType: 'afterAll',
+      }],
+    });
+
+    reporter.jasmineDone({
+      overallStatus: 'passed',
+      failedExpectations: [],
+      totalTime: 0,
+    });
+
+    expect(reporter.getFailureCount()).toBe(1);
+    expect(messages.join('')).toContain('GLOBAL ERRORS');
+    expect(messages.join('')).toContain('afterAll boom');
+  });
+
   it('reports run facts, pass rate, slowest spec and a final recap', () => {
     const messages: string[] = [];
 

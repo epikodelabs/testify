@@ -17,6 +17,11 @@ export interface NodeExecutionEnvironment {
       specDone?(
         result: ExecutionSpecResult,
       ): void;
+      suiteDone?(
+        result?: {
+          failedExpectations?: ExecutionGlobalFailure[];
+        },
+      ): void;
       jasmineDone?(
         result?: {
           failedExpectations?: ExecutionGlobalFailure[];
@@ -53,13 +58,34 @@ export async function executeNodePlan(
       }
     },
 
-    jasmineDone(result) {
-      globalFailures =
+    suiteDone(result) {
+      // jasmine reports nested afterAll failures only through
+      // suiteDone().failedExpectations (top-level afterAll failures ride
+      // jasmineDone); without this collector they would be silently dropped
+      // and the run would exit 0.
+      if (
         Array.isArray(
           result?.failedExpectations,
         )
-          ? [...result.failedExpectations]
-          : [];
+      ) {
+        globalFailures.push(
+          ...result.failedExpectations,
+        );
+      }
+    },
+
+    jasmineDone(result) {
+      // Append rather than replace: suiteDone() may already have collected
+      // nested afterAll failures by the time jasmineDone fires.
+      if (
+        Array.isArray(
+          result?.failedExpectations,
+        )
+      ) {
+        globalFailures.push(
+          ...result.failedExpectations,
+        );
+      }
     },
   });
 

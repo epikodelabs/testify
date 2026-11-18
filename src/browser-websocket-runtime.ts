@@ -438,6 +438,11 @@ function WebSocketEventForwarder() {
       id: suite.id,
       description: suite.description,
       fullName: suite.fullName,
+      // Nested afterAll failures are reported only here; without forwarding
+      // them the runner reports a green run for a failed suite teardown.
+      failedExpectations: Array.isArray(suite.failedExpectations)
+        ? suite.failedExpectations
+        : [],
       timestamp: Date.now()
     });
   };
