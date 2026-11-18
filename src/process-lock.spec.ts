@@ -66,4 +66,25 @@ describe('ProcessLock', () => {
     error.code = 'EPERM';
     expect(await (lock as any).isAlive(123456)).toBeTrue();
   });
+
+  it('keeps drive letters but never emits a colon in the pid file name', () => {
+    // A colon inside the final path component would turn the lock into an
+    // NTFS alternate data stream (invisible to readdir, so
+    // cleanOutputDirectory deletes the live lock) and fail with EINVAL on
+    // exFAT/SMB volumes.
+    const lock = new ProcessLock('C:\\projects\\my-app', 8888, '.');
+    const pidFile = lock.getPidFilePath();
+    const base = path.basename(pidFile);
+
+    expect(base).not.toContain(':');
+    expect(base).toContain('C_projects_my-app');
+    expect(base).toContain('8888');
+  });
+
+  it('keeps same-named projects on different drives distinct', () => {
+    const cDrive = path.basename(new ProcessLock('C:\\work\\proj', 9000, '.').getPidFilePath());
+    const dDrive = path.basename(new ProcessLock('D:\\work\\proj', 9000, '.').getPidFilePath());
+
+    expect(cDrive).not.toBe(dDrive);
+  });
 });
