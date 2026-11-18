@@ -112,8 +112,11 @@ describe('Spec file selection', () => {
       const host = new NodeArtifactHost({ outDir: root } as any);
       host.generate(['selected.spec.mjs']);
       const source = fs.readFileSync(path.join(root, 'test-runner.mjs'), 'utf8');
-      expect(source).toContain("await import('./selected.spec.mjs')");
-      expect(source).not.toContain("await import('./stale.spec.mjs')");
+      // Spec imports carry the runner's load query (runNonce) so a second
+      // in-process run re-evaluates the spec modules instead of hitting the
+      // ESM cache and registering nothing.
+      expect(source).toContain("await import('./selected.spec.mjs' + runNonce)");
+      expect(source).not.toContain('stale.spec.mjs');
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

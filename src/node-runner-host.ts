@@ -20,6 +20,8 @@ export class NodeRunnerHost {
   private runnerModule:
     NodeRunnerModule | null = null;
 
+  private loadCount = 0;
+
   constructor(
     private readonly runnerFile: string,
   ) {}
@@ -39,9 +41,15 @@ export class NodeRunnerHost {
         this.runnerFile,
       ).href;
 
+    // A per-instance counter keeps successive cache-busted loads distinct
+    // even when they land in the same millisecond: the generated runner
+    // propagates this query to its relative spec imports, so the URL must
+    // actually change for specs to re-register on a second run.
+    const loadSequence = ++this.loadCount;
+
     const moduleUrl =
       cacheBust
-        ? `${fileUrl}?t=${Date.now()}`
+        ? `${fileUrl}?t=${Date.now()}-${loadSequence}`
         : fileUrl;
 
     if (process.env.TESTIFY_DEBUG === '1') {
