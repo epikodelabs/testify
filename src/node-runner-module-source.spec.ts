@@ -42,6 +42,54 @@ describe('Node runner module source', () => {
     );
   });
 
+  it('applies env.timeout as the Jasmine per-spec timeout interval', () => {
+    const source =
+      createNodeRunnerModuleSource({
+        jasmineCoreUrl:
+          'file:///jasmine.js',
+        imports:
+          "        await import('./forms.spec.mjs' + runNonce);",
+        config: {
+          jasmineConfig: {
+            env: {
+              random: false,
+              seed: 0,
+              stopSpecOnExpectationFailure:
+                false,
+              timeout: 7500,
+            },
+          },
+        } as unknown as ViteJasmineConfig,
+      });
+
+    expect(source).toContain(
+      'jasmineRuntime.jasmineInstance.DEFAULT_TIMEOUT_INTERVAL = 7500;',
+    );
+  });
+
+  it('omits the per-spec timeout line when env.timeout is absent', () => {
+    const source =
+      createNodeRunnerModuleSource({
+        jasmineCoreUrl:
+          'file:///jasmine.js',
+        imports: '',
+        config: {
+          jasmineConfig: {
+            env: {
+              random: false,
+              seed: 0,
+              stopSpecOnExpectationFailure:
+                false,
+            },
+          },
+        } as unknown as ViteJasmineConfig,
+      });
+
+    expect(source).not.toContain(
+      'DEFAULT_TIMEOUT_INTERVAL',
+    );
+  });
+
   it('keeps process lifecycle concerns out of the generated runner', () => {
     const source =
       createNodeRunnerModuleSource({

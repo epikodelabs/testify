@@ -72,7 +72,7 @@ export class NodeArtifactHost {
       ),
       ...artifacts.specFiles.map(
         (file) =>
-          `    await import('./${file}');`,
+          `    await import('./${file}' + runNonce);`,
       ),
     ].join('\n');
 
