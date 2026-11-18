@@ -155,6 +155,7 @@ describe('BrowserManager headed startup', () => {
     } as ViteJasmineConfig);
 
     const handlers = new Map<string, (...args: any[]) => void>();
+    const probeOptions: any[] = [];
     const page = {
       setDefaultTimeout() {},
       on(event: string, handler: (...args: any[]) => void) {
@@ -165,7 +166,9 @@ describe('BrowserManager headed startup', () => {
           new Error('rejected from spec'),
         );
       },
-      async waitForFunction() {},
+      async waitForFunction(...args: any[]) {
+        probeOptions.push(args[2]);
+      },
     };
     const browser = {
       async newPage() {
@@ -187,6 +190,13 @@ describe('BrowserManager headed startup', () => {
     ).toBeResolvedTo(true);
 
     expect(errorSpy).not.toHaveBeenCalled();
+
+    // The jasmineFinished probe is a whole-run backstop; it must not inherit
+    // the per-spec timeout (env.timeout) or healthy long suites would be
+    // aborted mid-run once their total wall time crossed that budget.
+    const completionProbe = probeOptions[probeOptions.length - 1];
+    expect(completionProbe?.timeout).toBeGreaterThan(0);
+    expect(completionProbe?.timeout).not.toBe(1000);
   });
 
 
