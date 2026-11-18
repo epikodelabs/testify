@@ -90,6 +90,8 @@ export class BrowserPageBuilder {
         jasmineEnv.stopSpecOnExpectationFailure ?? false,
       autoCleanClosures: false,
     });
+    const perSpecTimeoutScript =
+      this.getPerSpecTimeoutScript();
 
     return createBrowserPage({
       title:
@@ -110,6 +112,8 @@ export class BrowserPageBuilder {
         ),
         `<script type="module">
 ${websocketReporter}
+
+${perSpecTimeoutScript}
 
 jasmine.getEnv().configure(${staticJasmineConfiguration});
 
@@ -156,6 +160,7 @@ ${this.getStaticSuiteFilterScript()}
               ?.random ?? false,
         }),
         getBrowserHmrClientScript(),
+        this.getPerSpecTimeoutScript(),
         getBrowserBootstrapScript({
           preludeModules:
             this.getPreludeModules(),
@@ -222,6 +227,20 @@ visitSuites(jasmine.getEnv().topSuite(), true);
 jasmine.getEnv().configure({
   specFilter: (spec) => selectedSpecIds.has(spec.id),
 });`;
+  }
+
+  /**
+   * Apply the documented per-spec timeout (CLI --timeout, env.timeout) to the
+   * page's Jasmine environment. Jasmine has no env.configure() option for it;
+   * the namespace-level DEFAULT_TIMEOUT_INTERVAL is what each spec deadline
+   * is read from.
+   */
+  private getPerSpecTimeoutScript(): string {
+    const timeout = this.config.jasmineConfig?.env?.timeout;
+    if (typeof timeout !== 'number' || !Number.isFinite(timeout) || timeout <= 0) {
+      return '';
+    }
+    return `jasmine.DEFAULT_TIMEOUT_INTERVAL = ${timeout};`;
   }
 
   /** Provide Node's common global alias before any bundled browser module. */

@@ -229,7 +229,12 @@ export class BrowserManager {
 
       await Promise.race([
         page.waitForFunction(() => (window as any).jasmineFinished === true, undefined, {
-          timeout: this.config.jasmineConfig?.env?.timeout ?? 120000
+          // Whole-run backstop for a missing completion signal only. The
+          // documented per-spec timeout (env.timeout) drives
+          // jasmine.DEFAULT_TIMEOUT_INTERVAL inside the page; keying this
+          // probe to it would abort an otherwise-healthy suite whose total
+          // wall time simply exceeded the per-spec budget.
+          timeout: 600000
         }),
         interruptPromise
       ]);
