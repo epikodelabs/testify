@@ -442,10 +442,14 @@ export class ViteConfigBuilder {
             output: {
               format: 'es',
               entryFileNames: '[name].mjs',
-              chunkFileNames:
-                isNodeTarget
-                  ? '[name].mjs'
-                  : 'vendor.mjs',
+              // A literal 'vendor.mjs' template would rename EVERY shared
+              // chunk — including first-party modules rolldown splits out
+              // between spec entries — to vendor.mjs, which the Istanbul
+              // instrumenter then skips by name: executed code silently
+              // missing from coverage. '[name].mjs' keeps manualChunks'
+              // 'vendor' name for dependency chunks (still skipped by the
+              // instrumenter) while first-party chunks keep their own names.
+              chunkFileNames: '[name].mjs',
               manualChunks:
                 isNodeTarget
                   ? undefined
