@@ -81,4 +81,53 @@ describe('NodeRunnerHost', () => {
       );
     }
   });
+
+  it('re-evaluates relatively imported spec modules across cache-busted loads', async () => {
+    const dir =
+      fs.mkdtempSync(
+        path.join(
+          os.tmpdir(),
+          'testify-node-runner-nonce-',
+        ),
+      );
+
+    try {
+      // A "spec" module whose evaluation is observable from outside.
+      fs.writeFileSync(
+        path.join(dir, 'counter.spec.mjs'),
+        'globalThis.__testifyEvalCount = (globalThis.__testifyEvalCount ?? 0) + 1;\n',
+      );
+
+      // Mirrors the generated runner: relative spec imports carry the
+      // runner's own load query (runNonce) so they re-evaluate per load.
+      fs.writeFileSync(
+        path.join(dir, 'test-runner.mjs'),
+        [
+          'const runNonce = new URL(import.meta.url).search;',
+          'export async function run() {',
+          "  await import('./counter.spec.mjs' + runNonce);",
+          '  return { evaluated: globalThis.__testifyEvalCount };',
+          '}',
+        ].join('\n'),
+      );
+
+      const runnerUrl =
+        'file:///' +
+        path.join(dir, 'test-runner.mjs').replace(/\\/g, '/');
+
+      const first = await import(runnerUrl + '?t=1');
+      const second = await import(runnerUrl + '?t=2');
+
+      expect(await first.run()).toEqual({ evaluated: 1 });
+      expect(await second.run()).toEqual({ evaluated: 2 });
+    } finally {
+      fs.rmSync(
+        dir,
+        {
+          recursive: true,
+          force: true,
+        },
+      );
+    }
+  });
 });

@@ -45,6 +45,15 @@ export function createNodeRunnerModuleSource(
     config,
   } = options;
 
+  const perSpecTimeout =
+    config.jasmineConfig?.env?.timeout;
+  const perSpecTimeoutLine =
+    typeof perSpecTimeout === 'number' &&
+    Number.isFinite(perSpecTimeout) &&
+    perSpecTimeout > 0
+      ? `\n  jasmineRuntime.jasmineInstance.DEFAULT_TIMEOUT_INTERVAL = ${perSpecTimeout};\n`
+      : '';
+
   const jasmineRuntimeSource =
     getEmbeddedNodeJasmineRuntimeSource();
 
@@ -115,6 +124,15 @@ export async function run(reporter, selector) {
     jasmineEnv,
     utils,
   } = jasmineRuntime;
+${perSpecTimeoutLine}
+  // Cache-bust relative spec imports with this runner's own load query.
+  // NodeRunnerHost imports this file with a '?t=<timestamp>' query; a bare
+  // relative specifier does not inherit that query, so a second run in the
+  // same process (NodeTestRunner.restart()) would re-evaluate this runner
+  // while every spec module resolves to its cached instance and registers
+  // nothing.
+  const runNonce =
+    new URL(import.meta.url).search;
 
 ${imports}
 
