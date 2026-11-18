@@ -201,6 +201,21 @@ export class HmrManager extends EventEmitter {
     return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
   }
 
+  /**
+   * Canonical form for watcher events and every identity structure keyed by
+   * file paths (allFiles, the dependency graphs, the rebuild queues, the
+   * build input map): an absolute path with forward slashes.
+   *
+   * Watch targets may be relative — the default config keeps srcDirs/testDirs
+   * relative — and chokidar then delivers RELATIVE event paths. Using those
+   * verbatim desynchronizes them from the absolute paths the initial
+   * `absolute: true` glob produced, so graph lookups and membership checks
+   * silently miss and every change falls back to a full rebuild.
+   */
+  private toCanonicalEventPath(filePath: string): string {
+    return norm(path.resolve(filePath));
+  }
+
   private isWithinDirectory(filePath: string, directory: string): boolean {
     return filePath === directory || filePath.startsWith(`${directory}/`);
   }
@@ -420,7 +435,7 @@ export class HmrManager extends EventEmitter {
       return filesToRebuild;
     }
 
-    const queue = [norm(changedFile)];
+    const queue = [this.toCanonicalEventPath(changedFile)];
     const visited = new Set<string>();
 
     while (queue.length) {
@@ -469,21 +484,21 @@ export class HmrManager extends EventEmitter {
     this.watcher = watcher;
 
     watcher.on('change', filePath => {
-      filePath = norm(filePath);
+      filePath = this.toCanonicalEventPath(filePath);
       if (this.matchesFilter(filePath)) this.queueRebuild(filePath, 'change');
     });
     watcher.on('add', filePath => {
-      filePath = norm(filePath);
+      filePath = this.toCanonicalEventPath(filePath);
       if (this.matchesFilter(filePath)) this.handleFileAdd(filePath);
     });
 
     watcher.on('unlink', filePath => {
-      filePath = norm(filePath);
+      filePath = this.toCanonicalEventPath(filePath);
       if (this.matchesFilter(filePath)) this.handleFileRemove(filePath);
     });
 
-    watcher.on('addDir', dirPath => this.handleDirectoryAdd(norm(dirPath)));
-    watcher.on('unlinkDir', dirPath => this.handleDirectoryRemove(norm(dirPath)));
+    watcher.on('addDir', dirPath => this.handleDirectoryAdd(this.toCanonicalEventPath(dirPath)));
+    watcher.on('unlinkDir', dirPath => this.handleDirectoryRemove(this.toCanonicalEventPath(dirPath)));
 
     // Without an 'error' listener, a watcher failure (EACCES/EMFILE) is thrown
     // by EventEmitter as an uncaughtException and kills the watch session with
@@ -547,7 +562,7 @@ export class HmrManager extends EventEmitter {
   private async handleFileAdd(filePath: string): Promise<void> {
     // ✅ FIX: Use operation queue to prevent race conditions
     this.operationQueue = this.operationQueue.then(async () => {
-      filePath = norm(filePath);
+      filePath = this.toCanonicalEventPath(filePath);
       if (!this.allFiles.includes(filePath)) {
         this.allFiles.push(filePath);
         
@@ -571,7 +586,7 @@ export class HmrManager extends EventEmitter {
   private async handleFileRemove(filePath: string): Promise<void> {
     // ✅ FIX: Use operation queue for atomic file removal
     this.operationQueue = this.operationQueue.then(async () => {
-      filePath = norm(filePath);
+      filePath = this.toCanonicalEventPath(filePath);
       
       this.viteConfigBuilder.removeFromInputMap(filePath);
 
@@ -605,7 +620,9 @@ export class HmrManager extends EventEmitter {
       output = norm(path.join(this.config.outDir, this.fileDiscovery.getOutputName(filePath)));
 
       if (fs.existsSync(output)) fs.rmSync(output);
-      const map = output.replace(/\.js$/, '.js.map');
+      // getOutputName() yields '.mjs' names, so the old /\.js$/ rewrite never
+      // matched and the real '<name>.mjs.map' file was left behind forever.
+      const map = output + '.map';
       if (fs.existsSync(map)) fs.rmSync(map);
     
       const removedTest =
@@ -649,8 +666,11 @@ export class HmrManager extends EventEmitter {
   private async handleDirectoryAdd(dirPath: string): Promise<void> {
     // ✅ FIX: Use operation queue
     this.operationQueue = this.operationQueue.then(async () => {
-      dirPath = norm(dirPath);
-      const dirType = dirPath.startsWith(this.primaryTestDir) ? 'test': 'source';
+      dirPath = this.toCanonicalEventPath(dirPath);
+      // primaryTestDir is canonicalized (lowercased on win32) by
+      // normalizedAbsolutePath, so classify through the same helper instead
+      // of comparing raw casing.
+      const dirType = this.normalizedAbsolutePath(dirPath).startsWith(this.primaryTestDir) ? 'test': 'source';
       const output = norm(dirPath.startsWith(this.primaryTestDir) ? path.relative(this.primaryTestDir, dirPath) : path.relative(this.primarySrcDir, dirPath));
       logger.println(HmrMessages.directoryAdded(capitalize(dirType), output));
       
@@ -693,13 +713,19 @@ export class HmrManager extends EventEmitter {
   private async handleDirectoryRemove(dirPath: string): Promise<void> {
     // ✅ FIX: Use operation queue for atomic directory removal
     this.operationQueue = this.operationQueue.then(async () => {
-      dirPath = norm(dirPath);
+      dirPath = this.toCanonicalEventPath(dirPath);
 
-      const dirType = dirPath.startsWith(this.primaryTestDir) ? 'test': 'source';
-      const output = norm(dirPath.startsWith(this.primaryTestDir) ? path.relative(this.primaryTestDir, dirPath) : path.relative(this.primarySrcDir, dirPath));
+      // primaryTestDir is canonicalized (lowercased on win32) by
+      // normalizedAbsolutePath, so classify through the same helper instead
+      // of comparing raw casing.
+      const normalizedDirPath = this.normalizedAbsolutePath(dirPath);
+      const dirType = normalizedDirPath.startsWith(this.primaryTestDir) ? 'test': 'source';
+      const output = norm(dirType === 'test' ? path.relative(this.primaryTestDir, dirPath) : path.relative(this.primarySrcDir, dirPath));
       logger.println(HmrMessages.directoryRemoved(capitalize(dirType), output));
-      
-      const removedFiles = this.allFiles.filter(f => f.startsWith(dirPath + path.sep) || f === dirPath);
+
+      // Tracked paths are forward-slash normalized; path.sep on Windows is
+      // '\', so the old dirPath + path.sep prefix never matched anything.
+      const removedFiles = this.allFiles.filter(f => f.startsWith(`${dirPath}/`) || f === dirPath);
       const affectedFiles = new Set<string>();
 
       // ✅ Remove all files in directory from rebuild queues to prevent build errors
@@ -748,7 +774,7 @@ export class HmrManager extends EventEmitter {
 
   private async queueRebuild(filePath: string, changeType: 'add' | 'change' | 'unlink' = 'change') {
     if (this.stopped) return;
-    const normalized = norm(filePath);
+    const normalized = this.toCanonicalEventPath(filePath);
     
     // ✅ FIX: Skip if file doesn't exist (for unlink cases)
     if (changeType !== 'unlink' && !fs.existsSync(normalized)) {
