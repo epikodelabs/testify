@@ -83,6 +83,8 @@ export class ConsoleReporter {
   private failureCount: number;
   private failedSpecs: any[];
   private globalFailures: any[];
+  /** Suites whose afterAll failed; jasmine reports these only via suiteDone(). */
+  private failedSuites: any[];
   private externalGlobalFailures: any[];
   private pendingSpecs: any[];
   private skippedSpecs: any[];
@@ -142,6 +144,7 @@ export class ConsoleReporter {
     this.failureCount = 0;
     this.failedSpecs = [];
     this.globalFailures = [];
+    this.failedSuites = [];
     this.externalGlobalFailures = [];
     this.pendingSpecs = [];
     this.skippedSpecs = [];
@@ -178,6 +181,32 @@ export class ConsoleReporter {
 
     if (!duplicate) {
       this.externalGlobalFailures.push(failure);
+    }
+  }
+
+  /**
+   * Suite-level afterAll failures never reach jasmineDone().failedExpectations;
+   * merge the ones collected by suiteDone() into the global-failure list so
+   * they count toward the failure total and render in GLOBAL ERRORS.
+   */
+  private appendSuiteFailures(): void {
+    for (const suite of this.failedSuites) {
+      const failures = Array.isArray(suite.failedExpectations)
+        ? suite.failedExpectations
+        : [];
+      for (const failure of failures) {
+        const entry = {
+          globalErrorType: 'afterAll',
+          suite: suite.fullName || suite.description,
+          message: `${suite.fullName || suite.description}: ${failure?.message ?? String(failure)}`,
+          stack: failure?.stack,
+        };
+        const signature = this.globalFailureSignature(entry);
+        const duplicate = this.globalFailures.some(
+          (candidate: any) => this.globalFailureSignature(candidate) === signature,
+        );
+        if (!duplicate) this.globalFailures.push(entry);
+      }
     }
   }
 
@@ -452,6 +481,7 @@ export class ConsoleReporter {
     this.config = config;
     this.failedSpecs = [];
     this.globalFailures = [];
+    this.failedSuites = [];
     this.pendingSpecs = [];
     this.skippedSpecs = [];
     this.rootSuite = this.createRootSuite();
@@ -609,6 +639,18 @@ export class ConsoleReporter {
     const suite = this.suiteStack[this.suiteStack.length - 1];
     if (!suite) return;
 
+    // Nested afterAll failures are reported only here — they never appear in
+    // jasmineDone().failedExpectations and the affected specs stay "passed",
+    // so they must be collected from this event or the run reports green.
+    if (Array.isArray(result?.failedExpectations) && result.failedExpectations.length > 0) {
+      this.failedSuites.push({
+        id: result.id,
+        description: result.description,
+        fullName: result.fullName,
+        failedExpectations: result.failedExpectations,
+      });
+    }
+
     // Mark suite result
     suite.status = this.determineSuiteStatusFromInternal(suite);
     this.completedSuiteIds.add(suite.id);
@@ -635,9 +677,10 @@ export class ConsoleReporter {
 
     this.globalFailures =
       globalFailures;
+    this.appendSuiteFailures();
     this.failureCount =
       this.failedSpecs.length +
-      globalFailures.length;
+      this.globalFailures.length;
 
     const totalTimeMs =
       typeof result?.totalTime === 'number'
