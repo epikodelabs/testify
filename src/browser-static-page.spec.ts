@@ -69,4 +69,63 @@ describe('static browser page compatibility', () => {
         "document.createElement('script')",
       );
   });
+
+  it('applies the documented per-spec timeout to the page environment', () => {
+    const builder =
+      new BrowserPageBuilder({
+        outDir: './dist',
+        htmlOptions: {
+          title: 'Jasmine Test Runner',
+          preludeModules: [],
+        },
+        jasmineConfig: {
+          env: {
+            random: false,
+            seed: 0,
+            stopSpecOnExpectationFailure:
+              false,
+            timeout: 5000,
+          },
+        },
+      } as any);
+
+    const html =
+      builder.buildStatic([
+        'fixture.spec.mjs',
+      ]);
+
+    expect(html)
+      .toContain(
+        'jasmine.DEFAULT_TIMEOUT_INTERVAL = 5000;',
+      );
+  });
+
+  it('leaves the Jasmine default timeout untouched without env.timeout', () => {
+    const builder =
+      new BrowserPageBuilder({
+        outDir: './dist',
+        htmlOptions: {
+          title: 'Jasmine Test Runner',
+          preludeModules: [],
+        },
+        jasmineConfig: {
+          env: {
+            random: false,
+            seed: 0,
+            stopSpecOnExpectationFailure:
+              false,
+          },
+        },
+      } as any);
+
+    const html =
+      builder.buildStatic([
+        'fixture.spec.mjs',
+      ]);
+
+    expect(html)
+      .not.toContain(
+        'DEFAULT_TIMEOUT_INTERVAL',
+      );
+  });
 });
