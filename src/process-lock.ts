@@ -14,6 +14,12 @@ export class ProcessLock {
     const parts: string[] = ['testify'];
     if (projectPath) {
       const sanitized = norm(path.resolve(projectPath))
+        // Keep the drive letter so same-named paths on different drives stay
+        // distinct, but never emit a raw colon: on Windows a colon inside the
+        // final path component turns the write into an NTFS alternate data
+        // stream (invisible to readdir, so cleanOutputDirectory deletes the
+        // live lock) and fails outright with EINVAL on exFAT/SMB volumes.
+        .replace(/^([a-zA-Z]):\//, '$1_')
         .replace(/^\//, '')
         .replace(/\//g, '_');
       parts.push(sanitized);
