@@ -73,7 +73,7 @@ export class IstanbulInstrumenter {
     // Instrument with Istanbul, preserving original source map if provided
     const instrumentedCode = instrumenter.instrumentSync(source, filename, sourceMap);
 
-    return { code: instrumentedCode };
+    return { code: instrumentedCode, sourceMap: instrumenter.lastSourceMap() };
   }
 
   /**

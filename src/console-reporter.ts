@@ -1558,7 +1558,7 @@ export class ConsoleReporter {
     const counts: string[] = [];
     if (stats.passed > 0) counts.push(`${stats.passed} passed`);
     if (stats.failed > 0) counts.push(`${stats.failed} failed`);
-    if (stats.pending > 0) counts.push(`${stats.pending} skipped`);
+    if (stats.pending > 0) counts.push(`${stats.pending} pending`);
 
     return [
       ...(counts.length > 0 ? [this.colored('white', counts.join(` ${this.separator} `))] : []),
@@ -1719,7 +1719,7 @@ export class ConsoleReporter {
       parts.push(this.colored('brightRed', `${SYMBOLS.cross} Failed: ${failed}`));
 
     if (pending > 0)
-      parts.push(this.colored('brightYellow', `${SYMBOLS.skip} Skipped: ${pending}`));
+      parts.push(this.colored('brightYellow', `${SYMBOLS.skip} Pending: ${pending}`));
 
     if (incomplete > 0)
       parts.push(this.colored('cyan', `${SYMBOLS.incomplete} Incomplete: ${incomplete}`));
@@ -1736,7 +1736,7 @@ export class ConsoleReporter {
     const completionRecap = [
       `${passed} passed`,
       ...(failed > 0 ? [`${failed} failed`] : []),
-      ...(pending > 0 ? [`${pending} skipped`] : []),
+      ...(pending > 0 ? [`${pending} pending`] : []),
       ...(incomplete > 0 ? [`${incomplete} incomplete`] : []),
       ...(skipped > 0 ? [`${skipped} skipped`] : []),
       ...(disabled > 0 ? [`${disabled} disabled`] : []),

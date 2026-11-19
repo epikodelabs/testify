@@ -10,7 +10,7 @@ describe('ViteJasmineRunner headed browser startup', () => {
     'utf8',
   );
 
-  it('lets BrowserManager own launch diagnostics while the runner cleans up and returns an internal error', () => {
+  it('lets BrowserManager own launch diagnostics while the runner cleans up and propagates the exit code', () => {
     const watchSection = source.slice(
       source.indexOf('private async runWatchMode'),
       source.indexOf('private async runHeadlessBrowserMode'),
@@ -49,6 +49,9 @@ describe('ViteJasmineRunner headed browser startup', () => {
       );
       expect(startupCatch).toContain(
         'await this.cleanup();',
+      );
+      expect(startupCatch).toContain(
+        'if (error instanceof ExitCodeError) return error.exitCode;',
       );
       expect(startupCatch).toContain(
         'return EXIT_CODES.INTERNAL_ERROR;',
