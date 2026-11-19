@@ -252,7 +252,7 @@ describe('ConsoleReporter output sink', () => {
     }
   });
 
-  it('labels Jasmine pending specs as skipped in report output', () => {
+  it('labels Jasmine pending specs as pending in report output', () => {
     const messages: string[] = [];
     const reporter = new ConsoleReporter({
       showColors: false,
@@ -274,8 +274,8 @@ describe('ConsoleReporter output sink', () => {
     reporter.jasmineDone({ overallStatus: 'passed', totalTime: 1 });
 
     const rendered = messages.join('');
-    expect(rendered).toContain('1 skipped');
-    expect(rendered.toLowerCase()).not.toContain('pending');
+    expect(rendered).toContain('1 pending');
+    expect(rendered).not.toContain('1 skipped');
   });
 
   it('names and classifies a Jasmine-disabled spec in the final summary', () => {

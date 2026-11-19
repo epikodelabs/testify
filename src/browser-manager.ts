@@ -398,6 +398,13 @@ export class BrowserManager {
         );
       }
 
+      if (!browser && !(error instanceof ExitCodeError)) {
+        throw new ExitCodeError(
+          EXIT_CODES.CONFIG_ERROR,
+          error?.message ?? String(error),
+          { cause: error },
+        );
+      }
       throw error;
     }
   }
