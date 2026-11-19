@@ -53,25 +53,45 @@ let jasmineLoadAttempts = 0;
         'Loading prelude modules and spec files dynamically...',
       );
 
-      try {
-        for (const modulePath of ${JSON.stringify(preludeModules)}) {
-          await import(modulePath);
-        }
+      // A single bad import (syntax error, deleted chunk) must not leave the
+      // rest of the catalog silently missing: import each file on its own,
+      // attribute the failure to it, and keep going.
+      const loadFailures = [];
 
-        for (const file of specFiles) {
+      for (const modulePath of ${JSON.stringify(preludeModules)}) {
+        try {
+          await import(modulePath);
+        } catch (err) {
+          loadFailures.push(modulePath);
+          console.error(
+            'Failed to load prelude module ' + modulePath + ':',
+            err,
+          );
+        }
+      }
+
+      for (const file of specFiles) {
+        try {
           await withTestifyRegistrationScope(
             file,
             () => import('/' + file),
           );
+        } catch (err) {
+          loadFailures.push(file);
+          console.error(
+            'Failed to load spec ' + file + ':',
+            err,
+          );
         }
+      }
 
+      if (loadFailures.length > 0) {
+        console.error(
+          'Failed to load ' + loadFailures.length + ' module(s): ' + loadFailures.join(', '),
+        );
+      } else {
         console.log(
           'All prelude modules and specs loaded',
-        );
-      } catch (err) {
-        console.error(
-          'Failed to load specs:',
-          err,
         );
       }
     };

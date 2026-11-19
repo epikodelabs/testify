@@ -115,8 +115,11 @@ export function getBrowserRuntimeScript(
 
   ${playgroundRuntimeSource}
 
+  // Boot covers the bootstrap polling for jasmineRequire, the fetch of boot0.js
+  // and its execution. A cold cache or throttled browser can easily exceed 5s,
+  // so allow up to 60s before giving up.
   async function waitForJasmine(
-    maxAttempts = 50,
+    maxAttempts = 600,
     interval = 100,
   ) {
     return new Promise(
@@ -134,7 +137,9 @@ export function getBrowserRuntimeScript(
           if (attempts >= maxAttempts) {
             reject(
               new Error(
-                'Jasmine environment not found after waiting',
+                'Jasmine environment not found after waiting ' +
+                  Math.round((maxAttempts * interval) / 1000) +
+                  's',
               ),
             );
             return;
