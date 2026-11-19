@@ -15,6 +15,7 @@ export function getBrowserWebSocketReporterScript(
 function WebSocketEventForwarder() {
   this.ws = null;
   this.connected = false;
+  this.intentionallyClosed = false;
   this.messageQueue = [];
   this.currentSpecId = null;
   this.pendingSpecFailures = new Map();
@@ -277,6 +278,12 @@ function WebSocketEventForwarder() {
     self.ws.onclose = () => {
       self.connected = false;
       console.log('WebSocket disconnected');
+      // Never reconnect after an intentional close (non-HMR pages close the
+      // socket after jasmineDone) or once the run has finished: a fresh socket
+      // would re-send state and race the runner's browser teardown.
+      if (self.intentionallyClosed || (window.jasmineFinished && !window.HMRClient)) {
+        return;
+      }
       setTimeout(() => self.connect(), 1000);
     };
 
@@ -464,6 +471,7 @@ function WebSocketEventForwarder() {
 
     if (!window.HMRClient) {
       setTimeout(() => {
+        self.intentionallyClosed = true;
         if (self.ws) self.ws.close();
       }, 1000);
     }
