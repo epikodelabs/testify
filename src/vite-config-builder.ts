@@ -409,9 +409,9 @@ export class ViteConfigBuilder {
         build: {
           outDir: this.config.outDir,
           emptyOutDir: false,
-          sourcemap: true,
-          target: 'es2022',
-          minify: false,
+          sourcemap: this.config.viteBuildOptions?.sourcemap ?? true,
+          target: this.config.viteBuildOptions?.target ?? 'es2022',
+          minify: this.config.viteBuildOptions?.minify ?? false,
           // Node mode must use Node/SSR resolution semantics so Vite never
           // substitutes browser stubs for built-ins such as `events`.
           ssr:
@@ -470,7 +470,7 @@ export class ViteConfigBuilder {
           },
         },
         esbuild: {
-          target: 'es2022',
+          target: this.config.viteBuildOptions?.target ?? 'es2022',
           keepNames: false,
           tsconfigRaw: tsconfigData ? { compilerOptions: tsconfigData.compilerOptions } : undefined,
         },
