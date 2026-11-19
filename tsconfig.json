@@ -13,5 +13,5 @@
     "skipLibCheck": true
   },
   "include": ["**/*.ts"],
-  "exclude": ["lib", "node_modules", "dist"]
+  "exclude": ["lib", "node_modules", "dist", "type-tests"]
 }
