@@ -251,6 +251,21 @@ async function main() {
   const { jasmineEnv } = await loadJasmine();
   const reporter = new AwaitableJasmineConsoleReporter();
   let capturedProcessFailure = false;
+  // Once the reporter has rendered its final summary, buffered global failures
+  // would never be shown (the merge into `jasmineDone` already ran). From that
+  // point on, failures are written straight to stderr so a non-zero exit code
+  // is never produced without any explanation.
+  let runCompleted = false;
+
+  const reportLateFailure = (
+    type: 'unhandledRejection' | 'uncaughtException',
+    message: string,
+    stack?: string,
+  ) => {
+    process.stderr.write(
+      `\n${type} after the test run completed: ${message}\n${stack ? `${stack}\n` : ''}`,
+    );
+  };
 
   const onUnhandledRejection = (error: unknown) => {
     capturedProcessFailure = true;
@@ -265,6 +280,11 @@ async function main() {
             message: safeStringify(error),
           };
 
+    if (runCompleted) {
+      reportLateFailure('unhandledRejection', details.message, (details as { stack?: string }).stack);
+      return;
+    }
+
     reporter.recordGlobalFailure({
       ...details,
       globalErrorType: 'unhandledRejection',
@@ -273,6 +293,15 @@ async function main() {
 
   const onUncaughtException = (error: Error) => {
     capturedProcessFailure = true;
+
+    if (runCompleted) {
+      reportLateFailure(
+        'uncaughtException',
+        error.message || String(error),
+        error.stack,
+      );
+      return;
+    }
 
     reporter.recordGlobalFailure({
       message:
@@ -303,16 +332,23 @@ async function main() {
     await loadSpec(args.spec);
     await jasmineEnv.execute();
     result = await reporter.complete;
+    runCompleted = true;
   } finally {
-    process.off(
-      'unhandledRejection',
-      onUnhandledRejection,
-    );
-    process.off(
-      'uncaughtException',
-      onUncaughtException,
-    );
-    await unregisterRuntime();
+    runCompleted = true;
+    try {
+      // Keep the handlers installed while the runtime is torn down so a late
+      // failure in that window is still reported (see runCompleted above).
+      await unregisterRuntime();
+    } finally {
+      process.off(
+        'unhandledRejection',
+        onUnhandledRejection,
+      );
+      process.off(
+        'uncaughtException',
+        onUncaughtException,
+      );
+    }
   }
 
   let exitCode: number;
