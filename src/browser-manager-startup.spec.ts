@@ -5,6 +5,7 @@ import type {
   ViteJasmineConfig,
 } from './vite-jasmine-config';
 import { logger } from './logger';
+import { EXIT_CODES } from './exit-codes';
 
 describe('BrowserManager headed startup', () => {
   function createManager(): BrowserManager {
@@ -14,7 +15,7 @@ describe('BrowserManager headed startup', () => {
     } as ViteJasmineConfig);
   }
 
-  it('propagates browser launch failures', async () => {
+  it('classifies browser launch failures as configuration errors', async () => {
     spyOn(logger, 'println');
     spyOn(logger, 'error');
     const manager = createManager();
@@ -34,7 +35,10 @@ describe('BrowserManager headed startup', () => {
 
     await expectAsync(
       manager.openBrowser(8888),
-    ).toBeRejectedWith(failure);
+    ).toBeRejectedWith(jasmine.objectContaining({
+      exitCode: EXIT_CODES.CONFIG_ERROR,
+      cause: failure,
+    }));
 
     expect(
       (manager as any).currentBrowser,

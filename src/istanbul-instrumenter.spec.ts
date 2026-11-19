@@ -58,6 +58,26 @@ describe('IstanbulInstrumenter', () => {
     });
   });
 
+  it('returns a source map composed with the original TypeScript map', async () => {
+    await withTempOutDir(async outDir => {
+      const file = path.join(outDir, 'counter.mjs');
+      const inputMap = {
+        version: 3,
+        sources: ['counter.ts'],
+        names: [],
+        mappings: 'AAAA',
+      };
+      fs.writeFileSync(file, 'export const x = 1;\n//# sourceMappingURL=counter.mjs.map\n');
+      fs.writeFileSync(file + '.map', JSON.stringify(inputMap));
+
+      const result = await new IstanbulInstrumenter(config(outDir)).instrumentFile(file);
+
+      expect(result.code).toContain('sourceMappingURL=counter.mjs.map');
+      expect(result.sourceMap?.sources).toEqual(inputMap.sources);
+      expect(result.sourceMap?.mappings).not.toBe(inputMap.mappings);
+    });
+  });
+
   it('does not treat a nested vendor-named module as a vendor chunk', async () => {
     await withTempOutDir(async outDir => {
       const nested = path.join(outDir, 'lib');
