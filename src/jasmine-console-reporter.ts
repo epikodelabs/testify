@@ -28,6 +28,7 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
   private showColors = true;
   private specCount = 0;
   private executableSpecCount = 0;
+  private passedSpecCount = 0;
   private failureCount = 0;
   private failedSpecs: jasmine.SpecResult[] = [];
   private pendingSpecs: jasmine.SpecResult[] = [];
@@ -164,6 +165,7 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
   jasmineStarted(options: jasmine.JasmineStartedInfo) {
     this.specCount = 0;
     this.executableSpecCount = 0;
+    this.passedSpecCount = 0;
     this.failureCount = 0;
     this.failedSpecs = [];
     this.pendingSpecs = [];
@@ -291,6 +293,7 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
 
     if (result.status == 'passed') {
       this.executableSpecCount++;
+      this.passedSpecCount++;
       this.print(this.colored('green', '.'));
       return;
     }
@@ -476,10 +479,9 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
   }
 
   private printRichSummary(result: jasmine.JasmineDoneInfo): void {
-    const passed = this.executableSpecCount - this.failureCount - this.pendingSpecs.length;
     const seconds = result.totalTime / 1000;
     const lines = [
-      `${this.colored('green', `✓ ${Math.max(0, passed)} passed`)}  ${this.colored('red', `✕ ${this.failureCount} failed`)}  ${this.colored('yellow', `◌ ${this.pendingSpecs.length} skipped`)}`,
+      `${this.colored('green', `✓ ${this.passedSpecCount} passed`)}  ${this.colored('red', `✕ ${this.failureCount} failed`)}  ${this.colored('yellow', `◌ ${this.pendingSpecs.length} skipped`)}`,
     ];
 
     const slowest = [...this.slowSpecs].sort((a, b) => b.duration - a.duration).slice(0, 3);

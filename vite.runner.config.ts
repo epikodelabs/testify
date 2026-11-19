@@ -51,8 +51,8 @@ const require = ___createRequire(import.meta.url);
 `,
         manualChunks: undefined,
         paths: (id) => {
-          const match = id.match(/node_modules[\\/](.+?)([\\/]|$)/);
-          return match ? match[1] : id;
+          const match = id.match(/(?:^|[/\\])node_modules[/\\]((?:@[^/\\]+[/\\])?[^/\\]+)/);
+          return match ? match[1].replace(/\\/g, '/') : id;
         }
       },
       external: (id) => {

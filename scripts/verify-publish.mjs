@@ -132,7 +132,8 @@ assert.equal(
 
 assert.equal(
   packageJson.version,
-  '2.0.0',
+  JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8')).version,
+  'The built package version must match the source manifest',
 );
 
 assert.equal(
