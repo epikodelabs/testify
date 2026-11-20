@@ -714,6 +714,7 @@ export class ConsoleReporter {
 
     if (actualPendingSpecs.length > 0) {
       this.pendingSpecs = actualPendingSpecs;
+      this.printPendingSpecs();
     } else {
       this.pendingSpecs = [];
     }
@@ -731,6 +732,7 @@ export class ConsoleReporter {
     this.printSummary(totalTime);
 
     this.flushResultPanel();
+    this.printFinalStatus(result?.overallStatus);
     this.runCompleted = true;
     this.removeInterruptHandler();
   }
@@ -1475,8 +1477,8 @@ export class ConsoleReporter {
         .map(line => this.colored('dim', `    ${line}`));
       return [...headerLines, ...reasonLines];
     });
-    if (this.appendResultSection('SKIPPED', lines, 'yellow')) return;
-    this.print(renderTerminalPanel('SKIPPED', lines, 'yellow', this.showColors) + '\n');
+    if (this.appendResultSection('PENDING SPECS', lines, 'yellow')) return;
+    this.print(renderTerminalPanel('PENDING SPECS', lines, 'yellow', this.showColors) + '\n');
   }
 
   private pendingReasonText(spec: any): string {

@@ -254,7 +254,7 @@ export const ReporterMessages = {
     `[OK] ALL TESTS PASSED`,
 
   allTestsPassedWithPending: (pendingCount: number) =>
-    `[OK] ALL TESTS PASSED (${pendingCount} skipped)`,
+    `[OK] ALL TESTS PASSED (${pendingCount} pending)`,
 
   testsFailed: (count: number) =>
     `[ERROR] ${count} TEST${count === 1 ? '' : 'S'} FAILED`,
