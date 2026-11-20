@@ -23,12 +23,27 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: 'npm'
 
-      - name: Clean node_modules and dist
-        run: |
-          rm -rf node_modules dist
-
       - name: Install dependencies
-        run: npm i
+        run: npm ci
+
+      - name: Check TypeScript
+        run: npm run verify:source
 
       - name: Build testify
         run: npm run build
+
+      - name: Run Node test suite
+        run: node dist/testify/bin/testify --browser node
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Chromium smoke test
+        run: |
+          trap 'rm -f src/ci-browser-smoke.spec.ts' EXIT
+          cat > src/ci-browser-smoke.spec.ts <<'EOF'
+          it('runs in a real browser', () => {
+            expect(typeof document).toBe('object');
+          });
+          EOF
+          node dist/testify/bin/testify --headless --browser chromium --file src/ci-browser-smoke.spec.ts
