@@ -54,4 +54,31 @@ describe('browser HMR registration boundary', () => {
       () => new Function(source),
     ).not.toThrow();
   });
+
+  it('waits for initial spec loading before processing an update', async () => {
+    let finishLoading!: () => void;
+    const loading = new Promise<void>((resolve) => {
+      finishLoading = resolve;
+    });
+    const topSuite = jasmine.createSpy('topSuite').and.returnValue(null);
+    const browser = {
+      loadSpecs: jasmine.createSpy('loadSpecs').and.returnValue(loading),
+      jasmine: { getEnv: () => ({ topSuite }) },
+    };
+    const client = new Function('window', source + '\nreturn window.HMRClient;')(browser);
+
+    const connected = client.handleMessage({ type: 'hmr:connected', specFiles: ['sample.spec.ts'] });
+    const update = client.handleMessage({
+      type: 'hmr:update',
+      data: { type: 'test-remove', path: 'sample.spec.ts' },
+    });
+
+    await Promise.resolve();
+    expect(browser.loadSpecs).toHaveBeenCalledWith(['sample.spec.ts']);
+    expect(topSuite).not.toHaveBeenCalled();
+
+    finishLoading();
+    await Promise.all([connected, update]);
+    expect(topSuite).toHaveBeenCalledTimes(1);
+  });
 });
