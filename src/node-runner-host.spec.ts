@@ -1,6 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { pathToFileURL } from 'node:url';
 import {
   NodeRunnerHost,
 } from './node-runner-host';
@@ -111,9 +112,7 @@ describe('NodeRunnerHost', () => {
         ].join('\n'),
       );
 
-      const runnerUrl =
-        'file:///' +
-        path.join(dir, 'test-runner.mjs').replace(/\\/g, '/');
+      const runnerUrl = pathToFileURL(path.join(dir, 'test-runner.mjs')).href;
 
       const first = await import(runnerUrl + '?t=1');
       const second = await import(runnerUrl + '?t=2');

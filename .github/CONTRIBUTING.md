@@ -40,6 +40,6 @@ Before submitting a PR, please check that:
 * Your code matches the style of the surrounding code
 
 
-We use CI to test pull requests against a variety of operating systems
-and Node.js versions. Please check back after submitting your PR and make sure
-that the build succeeded.
+CI runs on Ubuntu with Node.js 22. It checks TypeScript, builds Testify,
+runs the Node test suite, and runs a headless Chromium smoke test. Please
+check that the build succeeded after submitting your PR.
