@@ -3,6 +3,16 @@ export function getBrowserHmrClientScript(): string {
 // HMR Client Runtime
 window.HMRClient = (function() {
   const moduleRegistry = new Map();
+  let messageQueue = Promise.resolve();
+  let updateVersion = 0;
+
+  function enqueueMessage(message) {
+    const task = messageQueue.then(() => handleMessage(message));
+    messageQueue = task.catch(() => {
+      // The caller reports the rejection. Keep later messages runnable.
+    });
+    return task;
+  }
 
   function normalizeHmrPath(filePath) {
     if (
@@ -111,7 +121,7 @@ window.HMRClient = (function() {
           import(
             '/' +
             normalizedFilePath +
-            \`?t=\${Date.now()}\`
+            \`?t=\${Date.now()}-\${++updateVersion}\`
           ),
       );
 
@@ -194,7 +204,7 @@ window.HMRClient = (function() {
   }
 
   return {
-    handleMessage,
+    handleMessage: enqueueMessage,
     detachFilePathSuites,
     clearCache: (filePath) => {
       if (filePath) {
