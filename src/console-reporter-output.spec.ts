@@ -67,6 +67,36 @@ describe('ConsoleReporter output sink', () => {
     expect(messages.join('')).toContain('GLOBAL ERRORS');
   });
 
+  it('lists pending specs with their reasons and prints the final status', () => {
+    const messages: string[] = [];
+    const reporter = new ConsoleReporter({
+      showColors: false,
+      print: (...args) => messages.push(args.join('')),
+    });
+
+    reporter.jasmineStarted({ totalSpecsDefined: 2 });
+    reporter.specDone({
+      id: 'spec1',
+      description: 'passes',
+      fullName: 'sample passes',
+      status: 'passed',
+    });
+    reporter.specDone({
+      id: 'spec2',
+      description: 'awaits a fixture',
+      fullName: 'sample awaits a fixture',
+      status: 'pending',
+      pendingReason: 'Waiting for fixture data',
+    });
+    reporter.jasmineDone({ overallStatus: 'passed', totalTime: 10 });
+
+    const output = messages.join('');
+    expect(output).toContain('PENDING SPECS');
+    expect(output).toContain('sample awaits a fixture');
+    expect(output).toContain('Waiting for fixture data');
+    expect(output).toContain('ALL TESTS PASSED');
+  });
+
   it('reports nested afterAll failures delivered via suiteDone', () => {
     const messages: string[] = [];
 
