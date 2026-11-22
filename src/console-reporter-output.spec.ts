@@ -36,8 +36,9 @@ describe('ConsoleReporter output sink', () => {
     );
   });
 
-  it('includes global failures in the completed run report', () => {
+  it('wraps global failure messages and counts them in the run summary', () => {
     const messages: string[] = [];
+    const message = 'This test suite is not yet implemented.\nIt is a placeholder for future tests that will verify the behavior of the listenForTerminalInterrupt function and related terminal interrupt handling logic.';
 
     const reporter =
       new ConsoleReporter({
@@ -56,15 +57,26 @@ describe('ConsoleReporter output sink', () => {
     reporter.jasmineDone({
       overallStatus: 'passed',
       failedExpectations: [{
-        message:
-          'Unhandled promise rejection: Error: authorization service unavailable',
+        message,
         globalErrorType:
           'unhandledRejection',
       }],
       totalTime: 0,
     });
 
-    expect(messages.join('')).toContain('GLOBAL ERRORS');
+    const output = messages.join('');
+    const detailStart = output.indexOf('GLOBAL ERRORS');
+    const summaryStart = output.indexOf('TEST SUMMARY');
+    expect(detailStart).toBeGreaterThanOrEqual(0);
+    expect(summaryStart).toBeGreaterThan(detailStart);
+    const details = output.slice(detailStart, summaryStart).split('\n')
+      .map(line => /^\| (.*) \|$/.exec(line)?.[1] ?? '');
+    expect(details.map(line => line.trim()).filter(Boolean).join(' '))
+      .toContain(message.replace('\n', ' '));
+    const start = details.find(line => line.includes('This test suite')) ?? '';
+    const continuation = details.find(line => line.includes('It is a placeholder')) ?? '';
+    expect(continuation.indexOf('It is a placeholder')).toBe(start.indexOf('This test suite'));
+    expect(output.slice(summaryStart)).toContain('1 global error');
   });
 
   it('lists pending specs with their reasons and prints the final status', () => {
@@ -94,7 +106,8 @@ describe('ConsoleReporter output sink', () => {
     expect(output).toContain('PENDING SPECS');
     expect(output).toContain('sample awaits a fixture');
     expect(output).toContain('Waiting for fixture data');
-    expect(output).toContain('ALL TESTS PASSED');
+    expect(output).toContain('TEST SUMMARY');
+    expect(output).not.toContain('ALL TESTS PASSED');
   });
 
   it('reports nested afterAll failures delivered via suiteDone', () => {
@@ -133,7 +146,7 @@ describe('ConsoleReporter output sink', () => {
       description: 'outer',
       fullName: 'outer suite',
       failedExpectations: [{
-        message: 'afterAll boom',
+        message: 'Error: afterAll boom',
         globalErrorType: 'afterAll',
       }],
     });
@@ -145,8 +158,11 @@ describe('ConsoleReporter output sink', () => {
     });
 
     expect(reporter.getFailureCount()).toBe(1);
-    expect(messages.join('')).toContain('GLOBAL ERRORS');
-    expect(messages.join('')).toContain('afterAll boom');
+    const output = messages.join('');
+    expect(output).toContain('GLOBAL ERRORS');
+    expect(output).toContain('1. outer suite');
+    expect(output).toContain('Error: afterAll boom');
+    expect(output).not.toContain('outer suite: Error:');
   });
 
   it('reports run facts, pass rate, slowest spec and a final recap', () => {
@@ -345,13 +361,15 @@ describe('ConsoleReporter output sink', () => {
       const reporter = new ConsoleReporter({ showColors: true, print: () => {} });
       const name = 'flattening emission lifetimes concat includes an unusually long specification name';
       const message = 'Expected undefined to equal <jasmine.objectContaining({ emission: 1, durationMs: 25, outcome: "cancel", output: "the assertion message ends here" })>.';
+      const bannerError = 'Error: Not implemented functionality. Check the output';
+      const longComparison = `Expected '${'actual value '.repeat(90)}\nfinal line of actual value' to equal 'expected value'.`;
       const stack = 'at UserContext.<anonymous> (C:/projects/streamix/dist/.vite-jasmine-build/emission-lifetimes-ab2e86c0.spec.mjs:165:20)';
       reporter.jasmineStarted({ totalSpecsDefined: 1 });
       reporter.specDone({
         id: 'spec1',
         fullName: name,
         status: 'failed',
-        failedExpectations: [{ message, stack }],
+        failedExpectations: [{ message, stack }, { message: bannerError }, { message: longComparison }],
       });
 
       const internal = reporter as any;
@@ -363,9 +381,15 @@ describe('ConsoleReporter output sink', () => {
       const output = String(write.calls.mostRecent().args[0]).replace(ANSI_FULL_REGEX, '');
       const rows = output.split('\n').map(row => /│ (.*) │/.exec(row)?.[1] ?? '');
       const content = rows.join('').replace(/\s/g, '');
-      for (const expected of [name, message, stack]) {
+      for (const expected of [name, message, stack, bannerError, longComparison]) {
         expect(content).toContain(expected.replace(/\s/g, ''));
       }
+      const firstMessageRow = rows.find(row => row.includes("Expected 'actual value")) ?? '';
+      const explicitContinuation = rows.find(row => row.includes('final line of actual value')) ?? '';
+      const messageColumn = firstMessageRow.indexOf('Expected');
+      expect(messageColumn).toBeGreaterThan(0);
+      expect(rows[rows.indexOf(firstMessageRow) + 1]?.search(/\S/)).toBe(messageColumn);
+      expect(explicitContinuation.indexOf('final line of actual value')).toBe(messageColumn);
     } finally {
       if (originalColumns) Object.defineProperty(process.stdout, 'columns', originalColumns);
       else Reflect.deleteProperty(process.stdout, 'columns');

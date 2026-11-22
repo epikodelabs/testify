@@ -338,7 +338,49 @@ describe('live panel layout replay', () => {
       }
     });
 
-    it('appends suites and repaints the final table without duplicating rows', () => {
+    it('closes directly after the completed suites on interrupt in a narrow terminal', () => {
+      screen = new VirtualScreen(40, 40);
+      Object.defineProperty(process.stdout, 'columns', { value: 40, configurable: true });
+      const suites = ['First suite', 'Second suite'].map((name) => ({
+        id: name,
+        description: name,
+        fullName: name,
+      }));
+      const specs = suites.map((suite) => ({
+        id: `${suite.id}-spec`,
+        description: 'passes',
+        fullName: `${suite.fullName} passes`,
+        suiteId: suite.id,
+      }));
+
+      const reporter = new ConsoleReporter({ showColors: true });
+      reporter.setCatalog({ suites, specs });
+      reporter.jasmineStarted({ totalSpecsDefined: 390 });
+      suites.forEach((suite, index) => {
+        const spec = specs[index];
+        reporter.suiteStarted(suite);
+        reporter.specStarted(spec);
+        reporter.specDone({ ...spec, status: 'passed' });
+        reporter.suiteDone(suite);
+      });
+      expect(screen.visible().join('\n')).not.toContain('PROGRESS');
+
+      expect(reporter.testsAborted('SIGINT')).toBe(130);
+      const visible = screen.visible();
+      const firstSuite = visible.findIndex(line => line.includes('First suite'));
+      expect(firstSuite).toBeGreaterThan(0);
+      expect(visible[firstSuite + 1]).toContain('Second suite');
+      expect(visible[firstSuite + 2]).toMatch(/^╰─+╯$/);
+      const final = visible.join('\n');
+      expect(final).toContain('TESTS INTERRUPTED');
+      expect(final).not.toContain('Waiting for');
+      expect(final).not.toContain('PROGRESS');
+
+      reporter.jasmineDone({ overallStatus: 'passed', totalTime: 6 });
+      expect(screen.visible()).toEqual(visible);
+    });
+
+    it('appends each suite and the final summary once', () => {
       const catalog = {
         suites: [1, 2, 3].map((index) => ({
           id: `suite-${index}`,
@@ -387,8 +429,6 @@ describe('live panel layout replay', () => {
       reporter.jasmineDone({ overallStatus: 'passed', totalTime: 6 });
       checkLayout('jasmineDone');
 
-      // The repaint erased the live frame, so the pinned progress row must be
-      // gone rather than stranded mid-panel, and the summary appended once.
       const final = screen.visible();
       expect(final.join('\n')).toContain('TEST SUMMARY');
       expect(final.join('\n')).toContain('finished in');

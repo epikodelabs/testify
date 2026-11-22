@@ -29,9 +29,11 @@ if (
   process.argv[1] &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
-  CLIHandler.run({ printBanner: true }).then((code) => process.exit(code)).catch((error) => {
+  CLIHandler.run({ printBanner: true, ownsTerminal: true }).then((code) => {
+    process.exitCode = code;
+  }).catch((error) => {
     logger.error(`${error instanceof Error ? error.stack ?? error.message : String(error)}`);
     logger.flushPreparation();
-    process.exit(getExitCode(error));
+    process.exitCode = getExitCode(error);
   });
 }

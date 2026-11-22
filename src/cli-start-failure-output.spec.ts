@@ -1,8 +1,28 @@
-import { cliDependencies, CLIHandler } from './cli-handler';
+import { PassThrough } from 'node:stream';
+import { cliDependencies, CLIHandler, listenForTerminalInterrupt } from './cli-handler';
 import { ConfigManager } from './config-manager';
 import { ProcessLock } from './process-lock';
 import { logger } from './logger';
 import { EXIT_CODES, ExitCodeError } from './exit-codes';
+
+describe('Windows terminal interrupt input', () => {
+  it('handles the Ctrl+C byte once and restores the terminal mode', () => {
+    const input = Object.assign(new PassThrough(), {
+      isTTY: true,
+      isRaw: false,
+      setRawMode: jasmine.createSpy('setRawMode'),
+    });
+    const interrupt = jasmine.createSpy('interrupt');
+    const restore = listenForTerminalInterrupt(input as unknown as NodeJS.ReadStream, interrupt);
+    input.emit('data', Buffer.from('ordinary input'));
+    input.emit('data', Buffer.from([3]));
+    restore();
+    input.emit('data', Buffer.from([3]));
+
+    expect(interrupt).toHaveBeenCalledTimes(1);
+    expect(input.setRawMode.calls.allArgs()).toEqual([[true], [false]]);
+  });
+});
 
 describe('Testify CLI start-failure reporting', () => {
   let originalArgv: string[];

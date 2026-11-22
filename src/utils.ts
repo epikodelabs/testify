@@ -232,7 +232,7 @@ export function wrapLine(
 
     for (const entry of entries) {
       if (current.length >= (emittedForLine ? continuationBudget : budget)) {
-        const guard = emittedForLine ? continuationIndent.length : firstGuard;
+        const guard = emittedForLine ? 0 : firstGuard;
         const cut =
           mode === 'word' && wordStart > guard ? wordStart : current.length;
         flush(cut);

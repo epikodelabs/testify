@@ -54,6 +54,25 @@ interface ParsedCli {
 
 interface CLIRunOptions {
   printBanner?: boolean;
+  ownsTerminal?: boolean;
+}
+
+export function listenForTerminalInterrupt(input: NodeJS.ReadStream, interrupt: () => void): () => void {
+  if (!input.isTTY || input.isRaw || input.readableFlowing ||
+      input.listenerCount('data') || input.listenerCount('readable')) return () => {};
+
+  input.setRawMode(true);
+  const onInput = (chunk: Buffer | string) => {
+    const hasInterrupt = typeof chunk === 'string' ? chunk.includes('\x03') : chunk.includes(3);
+    if (hasInterrupt) interrupt();
+  };
+  input.on('data', onInput);
+  input.resume();
+  return () => {
+    input.removeListener('data', onInput);
+    input.pause();
+    input.setRawMode(false);
+  };
 }
 
 /**
@@ -324,10 +343,22 @@ export class CLIHandler {
       // Freeze its completed frame before teardown clears terminal output.
       logger.flushPreparation();
       const exitCode = this.runner?.abort(signal) ?? getSignalExitCode(signal);
+      logger.stopOutput();
       let cleanupTimer: NodeJS.Timeout | undefined;
       try {
         await Promise.race([
-          this.cleanup(),
+          (async () => {
+            try {
+              await this.cleanup();
+            } catch (error) {
+              logger.error(`${error instanceof Error ? error.stack ?? error.message : String(error)}`);
+            }
+            // Windows TTY writes can still be queued when process.exit() runs.
+            await Promise.all([
+              new Promise<void>(resolve => process.stdout.write('', () => resolve())),
+              new Promise<void>(resolve => process.stderr.write('', () => resolve())),
+            ]);
+          })(),
           new Promise<void>((_, reject) => {
             cleanupTimer = setTimeout(() => reject(new Error('cleanup timeout')), 5000);
           })
@@ -357,11 +388,20 @@ export class CLIHandler {
       process.removeListener('SIGINT', onSigint);
       process.removeListener('SIGTERM', onSigterm);
     };
+    let restoreTerminal: (() => void) | undefined;
+    const restoreTerminalOnExit = () => restoreTerminal?.();
 
     let activeLock: ProcessLock | undefined;
     let releaseLock: (() => void) | undefined;
     this.runner = null;
     try {
+      if (options.ownsTerminal && process.platform === 'win32' &&
+          process.env.npm_lifecycle_event === 'npx' && process.stdout.isTTY) {
+        // Keep Ctrl+C in Testify instead of broadcasting it to npm's batch
+        // launcher, which can interrupt the shell while the runner still writes.
+        restoreTerminal = listenForTerminalInterrupt(process.stdin, onSigint);
+        process.once('exit', restoreTerminalOnExit);
+      }
       const normalizeDirConfig = (
         dirConfig: string | string[] | undefined,
         fallback: string,
@@ -493,14 +533,18 @@ export class CLIHandler {
       logger.flushPreparation();
       return getExitCode(error);
     } finally {
-      removeSignalHandlers();
-      if (releaseLock) process.removeListener('exit', releaseLock);
       try {
         await this.cleanup();
       } catch (error) {
         logger.error(`Failed to clean up the test runner: ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
       }
       activeLock?.releaseSync();
+      if (releaseLock) process.removeListener('exit', releaseLock);
+      if (!shuttingDown) {
+        removeSignalHandlers();
+        process.removeListener('exit', restoreTerminalOnExit);
+        restoreTerminal?.();
+      }
       this.runner = null;
     }
   }

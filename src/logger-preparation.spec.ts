@@ -63,6 +63,7 @@ describe('Logger preparation pipeline', () => {
     const originalRows = Object.getOwnPropertyDescriptor(process.stdout, 'rows');
     const originalWrite = Object.getOwnPropertyDescriptor(process.stdout, 'write');
     const previousSuppression = (globalThis as any).__testifySuppressLogs;
+    const originalNoColor = process.env.NO_COLOR;
     const writes: string[] = [];
 
     Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true });
@@ -74,6 +75,7 @@ describe('Logger preparation pipeline', () => {
       writable: true,
     });
     (globalThis as any).__testifySuppressLogs = false;
+    delete process.env.NO_COLOR;
 
     try {
       const logger = new Logger();
@@ -115,6 +117,8 @@ describe('Logger preparation pipeline', () => {
       expect((card.match(/PREPARING TEST ENVIRONMENT/g) ?? []).length).toBe(1);
     } finally {
       (globalThis as any).__testifySuppressLogs = previousSuppression;
+      if (originalNoColor === undefined) delete process.env.NO_COLOR;
+      else process.env.NO_COLOR = originalNoColor;
       if (originalWrite) Object.defineProperty(process.stdout, 'write', originalWrite);
       else delete (process.stdout as { write?: unknown }).write;
       if (originalIsTTY) Object.defineProperty(process.stdout, 'isTTY', originalIsTTY);
