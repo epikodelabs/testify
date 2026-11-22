@@ -104,6 +104,8 @@ function rowContinuationIndent(line: string): number {
   const clean = line.replace(ANSI_ESCAPE, '');
   const prefix = /^\S+\s{2,}\S{1,12}\s+/.exec(clean);
   if (prefix) return prefix[0].length;
+  const errorPrefix = /^ *(?:✕|\[ERROR\]) /.exec(clean);
+  if (errorPrefix) return errorPrefix[0].length;
   const leading = /^ +/.exec(clean);
   return leading ? leading[0].length : 3;
 }
@@ -219,6 +221,10 @@ const CLEAR_LINE = '\x1b[2K';
 const DISABLE_AUTO_WRAP = '\x1b[?7l';
 const ENABLE_AUTO_WRAP = '\x1b[?7h';
 
+export function writeTerminalFrame(text: string): void {
+  process.stdout.write(DISABLE_AUTO_WRAP + text.replace(/\n/g, '\r\n') + ENABLE_AUTO_WRAP);
+}
+
 function cursorUp(lines: number): string {
   return lines > 0 ? `\x1b[${lines}A` : '';
 }
@@ -282,20 +288,14 @@ export function startLiveTerminalView(initialText: string): LiveTerminalView {
   // honest. Explicit `\r\n` separators keep every row starting at column 0,
   // which LF alone does not guarantee while wrapping is off. Restoring wrap
   // between writes means output from other writers keeps its normal wrapping.
-  const writeFrame = (text: string): void => {
-    process.stdout.write(
-      DISABLE_AUTO_WRAP + '\r' + text.split('\n').join('\r\n') + ENABLE_AUTO_WRAP,
-    );
-  };
-
-  writeFrame(initialText);
+  writeTerminalFrame('\r' + initialText);
 
   const replaceSurface = (nextText: string, nextLines: string[]) => {
     const up = Math.max(0, previousLines.length - 1);
     process.stdout.write(
       `\r${cursorUp(up)}\x1b[J`,
     );
-    writeFrame(nextText);
+    writeTerminalFrame('\r' + nextText);
     previousText = nextText;
     previousLines = nextLines;
   };
