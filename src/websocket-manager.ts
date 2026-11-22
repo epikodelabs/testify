@@ -9,6 +9,7 @@ import { ViteJasmineConfig } from './vite-jasmine-config';
 import path from 'path';
 import { logger } from './logger';
 import { WebSocketMessages } from './log-messages';
+import { isTestSessionUpgrade } from './local-test-server';
 
 export class WebSocketManager extends EventEmitter {
   private wss: WebSocketServer | null = null;
@@ -27,7 +28,10 @@ export class WebSocketManager extends EventEmitter {
   }
 
   private createWebSocketServer(): void {
-    this.wss = new WebSocketServer({ server: this.server });
+    this.wss = new WebSocketServer({
+      server: this.server,
+      verifyClient: ({ req }: { req: http.IncomingMessage }) => isTestSessionUpgrade(this.server, req),
+    });
     
     this.wss.on('error', (error) => {
       logger.error(WebSocketMessages.websocketError(error));

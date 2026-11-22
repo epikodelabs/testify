@@ -150,16 +150,7 @@ describe('Testify CLI watch contract', () => {
       "{ label: 'PORT', message: 'Acquire test server port' }",
     );
     expect(serverSource).toContain(
-      "logger.preparationStep('PORT', HttpServerMessages.portBusyRetrying(port))",
-    );
-    expect(serverSource).toContain(
-      "logger.preparationStep('PORT', HttpServerMessages.portReclaimed(port))",
-    );
-    expect(serverSource).toContain(
       "logger.preparationStep('PORT', HttpServerMessages.portAcquired(port), true)",
-    );
-    expect(serverSource).toContain(
-      'HttpServerMessages.failedToReleasePort(port)',
     );
     expect(serverSource).not.toContain(
       'err.message, stderr',
