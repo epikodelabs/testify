@@ -1,4 +1,5 @@
 import { glob } from "glob";
+import { parseSync, Visitor, type ESTree } from "vite";
 import { ViteJasmineConfig } from "./vite-jasmine-config";
 import { norm } from "./utils";
 import * as fs from "fs/promises";
@@ -27,12 +28,6 @@ const BROWSER_UNSUPPORTED_PACKAGES = new Set([
   'istanbul-reports',
 ]);
 
-const BROWSER_UNSUPPORTED_GLOBAL_PATTERNS = [
-  /\bprocess\s*(?:\.|\[)/,
-  /\bBuffer\s*(?:\.|\[|\()/,
-  /\b__dirname\b/,
-  /\b__filename\b/,
-];
 
 /**
  * Upper bound for the cycle-refinement passes that make compatibility
@@ -282,14 +277,12 @@ export class FileDiscoveryService {
         continue;
       }
 
-      if (this.usesBrowserUnsupportedGlobals(source)) {
+      const { unsupportedGlobals, specifiers } = this.inspectBrowserSource(file, source);
+      if (unsupportedGlobals) {
         return `${chain.join(' -> ')} (Node global in source)`;
       }
 
-      for (
-        const specifier
-        of this.collectImportedSpecifiers(source)
-      ) {
+      for (const specifier of specifiers) {
         if (this.isBrowserUnsupportedSpecifier(specifier)) {
           return `${chain.join(' -> ')} (imports "${specifier}")`;
         }
@@ -368,26 +361,10 @@ export class FileDiscoveryService {
       return true;
     }
 
-    const importedSpecifiers =
-      this.collectImportedSpecifiers(
-        source,
-      );
+    const { unsupportedGlobals, specifiers } = this.inspectBrowserSource(filePath, source);
+    if (unsupportedGlobals) return false;
 
-    if (
-      !this.usesEnvironmentSpecHelper(
-        source,
-      ) &&
-      this.usesBrowserUnsupportedGlobals(
-        source,
-      )
-    ) {
-      return false;
-    }
-
-    for (
-      const specifier of
-      importedSpecifiers
-    ) {
+    for (const specifier of specifiers) {
       if (
         this.isBrowserUnsupportedSpecifier(
           specifier,
@@ -415,91 +392,64 @@ export class FileDiscoveryService {
     return true;
   }
 
-  private usesEnvironmentSpecHelper(
-    source: string,
-  ): boolean {
-    return /from\s*['"][^'"]*env\.spec['"]/.test(
-      source,
-    ) || /require\s*\(\s*['"][^'"]*env\.spec['"]\s*\)/.test(
-      source,
-    );
-  }
+  private inspectBrowserSource(filePath: string, source: string) {
+    const { program } = parseSync(filePath, source, {
+      sourceType: 'unambiguous',
+      preserveParens: false,
+    });
+    const specifiers = new Set<string>();
+    let unsupportedGlobals = false;
 
-  private usesBrowserUnsupportedGlobals(
-    source: string,
-  ): boolean {
-    const code =
-      this.stripCommentsAndStrings(
-        source,
-      );
-
-    return BROWSER_UNSUPPORTED_GLOBAL_PATTERNS.some(
-      (pattern) => {
-        pattern.lastIndex = 0;
-        return pattern.test(code);
-      },
-    );
-  }
-
-  private stripCommentsAndStrings(
-    source: string,
-  ): string {
-    let output = source.replace(
-      /\/\*[\s\S]*?\*\//g,
-      '',
-    );
-
-    output = output.replace(
-      /\/\/.*$/gm,
-      '',
-    );
-
-    output = output.replace(
-      /'(?:\\.|[^'\\])*'/g,
-      "''",
-    );
-
-    output = output.replace(
-      /"(?:\\.|[^"\\])*"/g,
-      '""',
-    );
-
-    output = output.replace(
-      /`(?:\\.|[^`\\])*`/g,
-      '``',
-    );
-
-    return output;
-  }
-
-  private collectImportedSpecifiers(
-    source: string,
-  ): string[] {
-    const patterns = [
-      /\bimport\s+[\s\S]*?\s+from\s*['"]([^'"]+)['"]/g,
-      /\bexport\s+[\s\S]*?\s+from\s*['"]([^'"]+)['"]/g,
-      /\bimport\s*['"]([^'"]+)['"]/g,
-      /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
-      /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
-    ];
-
-    const specifiers: string[] = [];
-
-    for (const pattern of patterns) {
-      pattern.lastIndex = 0;
-
-      for (
-        const match of
-        source.matchAll(pattern)
-      ) {
-        const specifier = match[1]?.trim();
-        if (specifier) {
-          specifiers.push(specifier);
-        }
+    const addSpecifier = (node: ESTree.Node | null | undefined) => {
+      if (node?.type === 'Literal' && typeof node.value === 'string') {
+        specifiers.add(node.value);
       }
-    }
-
-    return [...new Set(specifiers)];
+    };
+    const visitor = new Visitor({
+      ImportDeclaration(node) {
+        if (node.importKind !== 'type' &&
+            (node.specifiers.length === 0 || node.specifiers.some(
+              specifier => specifier.type !== 'ImportSpecifier' || specifier.importKind !== 'type',
+            ))) {
+          addSpecifier(node.source);
+        }
+      },
+      ExportNamedDeclaration(node) {
+        if (node.exportKind !== 'type') addSpecifier(node.source);
+      },
+      ExportAllDeclaration(node) {
+        if (node.exportKind !== 'type') addSpecifier(node.source);
+      },
+      ImportExpression(node) {
+        addSpecifier(node.source);
+      },
+      TSImportEqualsDeclaration(node) {
+        if (node.importKind !== 'type' && node.moduleReference.type === 'TSExternalModuleReference') {
+          addSpecifier(node.moduleReference.expression);
+        }
+      },
+      CallExpression(node) {
+        if (node.callee.type !== 'Identifier') return;
+        if (node.callee.name === 'require') addSpecifier(node.arguments[0]);
+        if (node.callee.name === 'Buffer') unsupportedGlobals = true;
+      },
+      MemberExpression(node) {
+        if (node.object.type === 'Identifier' &&
+            (node.object.name === 'process' || node.object.name === 'Buffer')) {
+          unsupportedGlobals = true;
+        }
+      },
+      Identifier(node) {
+        if (node.name === '__dirname' || node.name === '__filename') unsupportedGlobals = true;
+      },
+    });
+    visitor.visit(program);
+    return {
+      specifiers,
+      unsupportedGlobals: unsupportedGlobals && !Array.from(specifiers).some(
+        specifier => specifier.endsWith('env.spec'),
+      ),
+    };
   }
 
   private isBrowserUnsupportedSpecifier(
