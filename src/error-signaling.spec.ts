@@ -9,6 +9,7 @@ import { NodeProcessHost } from './node-process-host';
 import { EXIT_CODES, ExitCodeError } from './exit-codes';
 import { Logger, logger } from './logger';
 import { HmrManager } from './hmr-manager';
+import { isTestSessionUpgrade, testSessionCookie } from './local-test-server';
 
 describe('Error signaling boundaries', () => {
   beforeEach(() => {
@@ -55,7 +56,8 @@ describe('Error signaling boundaries', () => {
     const first = manager.startServer();
     const second = manager.startServer();
     server.listening = true;
-    server.listen.calls.first().args[1]();
+    expect(server.listen.calls.first().args[1]).toBe('127.0.0.1');
+    server.listen.calls.first().args[2]();
     expect(await first).toBe(server);
     expect(await second).toBe(server);
     expect(server.listen).toHaveBeenCalledTimes(1);
@@ -64,22 +66,33 @@ describe('Error signaling boundaries', () => {
     expect(server.close).toHaveBeenCalledTimes(1);
   });
 
-  it('settles server startup when cleanup cancels a port retry', async () => {
-    jasmine.clock().install();
-    try {
-      const manager = new HttpServerManager({ port: 8888 } as any);
-      const server = fakeServer();
-      const create = spyOn<any>(manager, 'createHttpServer').and.returnValue(server);
-      const starting = manager.startServer();
-      const rejection = expectAsync(starting).toBeRejectedWith(jasmine.any(ExitCodeError));
-      server.emit('error', Object.assign(new Error('busy'), { code: 'EADDRINUSE' }));
-      await manager.cleanup();
-      await rejection;
-      jasmine.clock().tick(4000);
-      expect(create).toHaveBeenCalledTimes(1);
-    } finally {
-      jasmine.clock().uninstall();
-    }
+  it('rejects a busy port as a configuration error without retrying', async () => {
+    const manager = new HttpServerManager({ port: 8888 } as any);
+    const server = fakeServer();
+    const create = spyOn<any>(manager, 'createHttpServer').and.returnValue(server);
+    const starting = manager.startServer();
+    const rejection = expectAsync(starting).toBeRejectedWith(
+      jasmine.objectContaining({ exitCode: EXIT_CODES.CONFIG_ERROR }),
+    );
+    server.emit('error', Object.assign(new Error('busy'), { code: 'EADDRINUSE' }));
+    await rejection;
+    await manager.cleanup();
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('requires the browser session cookie and local origin for WebSocket upgrades', () => {
+    const server = http.createServer();
+    spyOn(server, 'address').and.returnValue({ port: 8888, family: 'IPv4', address: '127.0.0.1' });
+    const headers: http.IncomingHttpHeaders = {
+      host: '127.0.0.1:8888',
+      origin: 'http://127.0.0.1:8888',
+    };
+    const request = { headers } as http.IncomingMessage;
+    expect(isTestSessionUpgrade(server, request)).toBeFalse();
+    headers.cookie = testSessionCookie(server).split(';')[0];
+    expect(isTestSessionUpgrade(server, request)).toBeTrue();
+    headers.origin = 'http://127.0.0.1:9999';
+    expect(isTestSessionUpgrade(server, request)).toBeFalse();
   });
 
   function socketManager(scanDir = async (): Promise<string[]> => []): WebSocketManager {
@@ -199,6 +212,14 @@ describe('Error signaling boundaries', () => {
     spyOn(runner, 'cleanup').and.callFake(async () => { await runner.webSocketManager?.cleanup(); });
     return runner;
   }
+
+  it('fails instead of switching to Node when the requested headless browser is unavailable', async () => {
+    const runner = browserRunner();
+    runner.preparedBrowserType = undefined;
+    runner.browserManager.checkBrowser = jasmine.createSpy('checkBrowser').and.resolveTo(null);
+    expect(await runner.runHeadlessBrowserMode()).toBe(EXIT_CODES.CONFIG_ERROR);
+    expect(runner.cleanup).toHaveBeenCalled();
+  });
 
   it('keeps successful headless results when asynchronous coverage fails', async () => {
     const runner = browserRunner();
