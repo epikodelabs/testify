@@ -198,6 +198,25 @@ describe('Testify CLI flags', () => {
     expect(exitCode).toBe(EXIT_CODES.INVALID_USAGE);
   });
 
+  it('normalizes --browser casing so NODE selects Node mode', async () => {
+    process.argv = ['node', 'testify', '--browser', 'NODE'];
+    const { getConfig } = stubSuccessfulRunner();
+
+    await CLIHandler.run();
+
+    expect(getConfig().browser).toBe('node');
+    expect(getConfig().headless).toBe(true);
+  });
+
+  it('rejects watch mode combined with --browser NODE', async () => {
+    spyOn(logger, 'error');
+    process.argv = ['node', 'testify', '--watch', '--browser', 'NODE'];
+
+    const exitCode = await CLIHandler.run();
+
+    expect(exitCode).toBe(EXIT_CODES.INVALID_USAGE);
+  });
+
   it('maps --file and -f to a file selector', async () => {
     process.argv = ['node', 'testify', '-f', 'forms.spec.ts'];
     const { getConfig } = stubSuccessfulRunner();

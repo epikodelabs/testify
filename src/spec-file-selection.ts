@@ -3,15 +3,21 @@ import { EXIT_CODES, ExitCodeError } from './exit-codes';
 import { norm } from './utils';
 
 export function findSpecFileMatches(files: string[], selector: string, cwd = process.cwd()): string[] {
+  const fold = (value: string) => process.platform === 'win32' ? value.toLowerCase() : value;
   const value = norm(selector.trim());
   const hasPath = value.includes('/') || path.isAbsolute(value);
-  const requested = hasPath ? norm(path.resolve(cwd, value)) : value;
-  const candidate = (file: string) => hasPath ? norm(path.resolve(cwd, file)) : path.posix.basename(norm(file));
+  const requested = fold(hasPath ? norm(path.resolve(cwd, value)) : value);
+  const candidate = (file: string) => fold(hasPath ? norm(path.resolve(cwd, file)) : path.posix.basename(norm(file)));
   const unique = [...new Set(files)].sort();
   const exact = unique.filter(file => candidate(file) === requested);
   if (exact.length) return exact;
   const stem = (file: string) => file.replace(/\.(?:[cm]?[jt]sx?)$/i, '');
-  return unique.filter(file => stem(candidate(file)) === stem(requested));
+  const extensionless = unique.filter(file => stem(candidate(file)) === stem(requested));
+  if (extensionless.length) return extensionless;
+  // `--file myspec` selects `myspec.spec.ts`: match the stem before the
+  // conventional `.spec` segment as a final fallback.
+  const bareStem = (file: string) => stem(file).replace(/\.spec$/i, '');
+  return unique.filter(file => bareStem(candidate(file)) === bareStem(requested));
 }
 
 export function resolveSpecFiles(files: string[], selector: string): string[] {

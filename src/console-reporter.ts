@@ -3,7 +3,7 @@ import jasmineCore from 'jasmine-core';
 import { logger } from './logger';
 import { wrapLine, visibleWidth, ANSI_FULL_REGEX, normalizeStackTrace } from './utils';
 import { EXIT_CODES } from './exit-codes';
-import { getMaxWidth, isAnsiMode } from './ansi-constants';
+import { getMaxWidth, isAnsiMode, supportsColor } from './ansi-constants';
 import { ReporterMessages } from './log-messages';
 import { SYMBOLS, replacePlaceholders } from './symbols';
 import {
@@ -135,7 +135,7 @@ export class ConsoleReporter {
         process.stdout.write(
           util.format(...args),
         ));
-    this.showColors = options.showColors ?? this.detectColorSupport();
+    this.showColors = options.showColors ?? supportsColor();
     this.isTTY = !isAnsiMode() && (process.stdout.isTTY ?? false);
     this.config = null;
     this.specCount = 0;
@@ -283,14 +283,6 @@ export class ConsoleReporter {
     }
 
     return current;
-  }
-
-  // Detect if terminal supports colors
-  private detectColorSupport(): boolean {
-    if (isAnsiMode()) return false;
-    if (process.env.NO_COLOR) return false;
-    if (process.env.FORCE_COLOR === '1' || process.env.FORCE_COLOR === 'true' || process.env.FORCE_COLOR) return true;
-    return process.stdout.isTTY ?? false;
   }
 
   private createRootSuite(): TestSuite {
