@@ -1104,14 +1104,12 @@ export class ConsoleReporter {
       lines.push(this.colored('white', `${globalIndex}. ${spec.fullName}`) + durationSuffix);
       const expectations = spec.failedExpectations ?? [];
       for (const expectation of expectations) {
-        const messageLines = wrapLine(
-          this.formatFailureMessage(expectation.message),
-          this.lineWidth - 4,
-          0,
-        );
-        lines.push(...messageLines.map(line => this.colored('brightRed', `${SYMBOLS.cross} ${line}`)));
+        lines.push(this.colored(
+          'brightRed',
+          `${SYMBOLS.cross} ${this.formatFailureMessage(expectation.message)}`,
+        ));
         if (expectation.stack) {
-          lines.push(...wrapLine(this.prepareStackTrace(expectation.stack), this.lineWidth - 4, 0)
+          lines.push(...this.prepareStackTrace(expectation.stack).split('\n')
             .map(line => this.colored('gray', line)));
         }
       }
@@ -1278,7 +1276,7 @@ export class ConsoleReporter {
     tones: readonly ('green' | 'yellow' | 'red' | undefined)[] = [],
   ): void {
     const rows = lines
-      .map((line, index) => this.renderResultTableRow(line, tones[index]))
+      .map((line, index) => this.renderResultTableRow(line, tones[index], !addProgress))
       .join('\n');
     // The live progress row sits directly above the bottom border. When the
     // table grows or receives its final trailer, replace that row first so it
@@ -1331,6 +1329,7 @@ export class ConsoleReporter {
   private renderResultTableRow(
     line: string,
     tone?: 'green' | 'yellow' | 'red',
+    includeContinuations = false,
   ): string {
     // The third body row has the exact same width, borders, and ANSI styling
     // as a row in the full table; it avoids duplicating Ink's layout rules.
@@ -1339,6 +1338,10 @@ export class ConsoleReporter {
     const content = line === '' ? ' ' : line;
     const borderTone = 'green';
     const frame = renderTerminalPanel(' ', [' ', content], borderTone, this.showColors).split('\n');
+    if (includeContinuations) {
+      // The final trailer can grow vertically because the pinned footer is removed.
+      return frame.slice(3, frame.lastIndexOf(this.lastRenderedPanelLine(frame))).join('\n');
+    }
     return frame[3] ?? line;
   }
 
@@ -1434,14 +1437,14 @@ export class ConsoleReporter {
    * diagnostic consume the report with generated source.
    */
   private formatFailureMessage(message: unknown): string {
-    const normalized = normalize(String(message ?? 'Unknown expectation failure.'));
-    const comparison = normalized.match(/^Expected '([\s\S]+)' to ([\s\S]+)$/);
+    const text = String(message ?? 'Unknown expectation failure.').replace(/\r\n?/g, '\n');
+    const comparison = text.match(/^Expected '([\s\S]+)' to ([\s\S]+)$/);
 
-    if (!comparison) {
-      return this.truncateString(normalized, Math.max(120, this.lineWidth * 2));
+    if (!comparison || comparison[1].length <= 1000) {
+      return text;
     }
 
-    const [, actual, expectation] = comparison;
+    const [, actual, expectation] = comparison.map(normalize);
     const preview = (value: string, limit: number) => {
       if (value.length <= limit) return value;
       const omitted = value.length - limit;

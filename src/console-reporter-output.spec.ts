@@ -333,6 +333,49 @@ describe('ConsoleReporter output sink', () => {
     expect(rendered).toContain('[disabled] focused suite is disabled');
   });
 
+  it('preserves long failures and stack frames in the live result trailer', () => {
+    const originalColumns = Object.getOwnPropertyDescriptor(process.stdout, 'columns');
+    const originalForceColor = process.env.FORCE_COLOR;
+    const originalNoColor = process.env.NO_COLOR;
+    Object.defineProperty(process.stdout, 'columns', { value: 60, configurable: true });
+    process.env.FORCE_COLOR = '1';
+    delete process.env.NO_COLOR;
+
+    try {
+      const reporter = new ConsoleReporter({ showColors: true, print: () => {} });
+      const name = 'flattening emission lifetimes concat includes an unusually long specification name';
+      const message = 'Expected undefined to equal <jasmine.objectContaining({ emission: 1, durationMs: 25, outcome: "cancel", output: "the assertion message ends here" })>.';
+      const stack = 'at UserContext.<anonymous> (C:/projects/streamix/dist/.vite-jasmine-build/emission-lifetimes-ab2e86c0.spec.mjs:165:20)';
+      reporter.jasmineStarted({ totalSpecsDefined: 1 });
+      reporter.specDone({
+        id: 'spec1',
+        fullName: name,
+        status: 'failed',
+        failedExpectations: [{ message, stack }],
+      });
+
+      const internal = reporter as any;
+      internal.resultPanelLines = [];
+      internal.printFailures();
+      const write = spyOn(process.stdout, 'write').and.returnValue(true);
+      internal.appendResultTableTrailer(internal.resultPanelLines);
+
+      const output = String(write.calls.mostRecent().args[0]).replace(ANSI_FULL_REGEX, '');
+      const rows = output.split('\n').map(row => /│ (.*) │/.exec(row)?.[1] ?? '');
+      const content = rows.join('').replace(/\s/g, '');
+      for (const expected of [name, message, stack]) {
+        expect(content).toContain(expected.replace(/\s/g, ''));
+      }
+    } finally {
+      if (originalColumns) Object.defineProperty(process.stdout, 'columns', originalColumns);
+      else Reflect.deleteProperty(process.stdout, 'columns');
+      if (originalForceColor === undefined) delete process.env.FORCE_COLOR;
+      else process.env.FORCE_COLOR = originalForceColor;
+      if (originalNoColor === undefined) delete process.env.NO_COLOR;
+      else process.env.NO_COLOR = originalNoColor;
+    }
+  });
+
   it('keeps execution dots on the live result row at the panel body width', () => {
     const originalColumns = process.stdout.columns;
     const originalForceColor = process.env.FORCE_COLOR;
