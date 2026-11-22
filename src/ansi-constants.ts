@@ -45,6 +45,9 @@ export function supportsColor(): boolean {
   const runtimeProcess = getRuntimeProcess();
   if (!runtimeProcess) return false;
   if (runtimeProcess.env.NO_COLOR) return false;
-  if (runtimeProcess.env.FORCE_COLOR === '1' || runtimeProcess.env.FORCE_COLOR === 'true' || runtimeProcess.env.FORCE_COLOR) return true;
+  const forceColor = runtimeProcess.env.FORCE_COLOR;
+  // FORCE_COLOR=0 / =false are the conventional opt-outs; a bare truthiness
+  // check treats the non-empty string '0' as a request for color.
+  if (forceColor) return forceColor !== '0' && forceColor.toLowerCase() !== 'false';
   return runtimeProcess.stdout.isTTY ?? false;
 }
