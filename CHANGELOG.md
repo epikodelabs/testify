@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.0.61 - 2026-11-22
 
 ### Fixed
 
-- Bundle Oxc-generated runtime helpers from Testify's own dependency tree in Node and browser builds. Decorated test sources no longer require consumers to install `@oxc-project/runtime`, and Node builds still leave ordinary application dependencies and built-ins external.
+- Discover source and spec files from both absolute and relative directories on Windows and Linux. Absolute Linux paths keep their leading slash when building glob patterns.
+- Remove colons from PID lock filenames while retaining drive letters to distinguish projects on different Windows drives.
 
 ## 1.0.59 - 2026-10-26
 
