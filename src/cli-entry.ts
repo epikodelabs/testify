@@ -1,7 +1,7 @@
 import { CLIHandler } from './cli-handler';
 import { getExitCode } from './exit-codes';
 
-CLIHandler.run({ printBanner: true })
+CLIHandler.run({ printBanner: true, ownsTerminal: true })
   .then((code) => {
     process.exitCode = code;
   })

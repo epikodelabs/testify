@@ -1,7 +1,7 @@
 import util from 'util';
 import jasmineCore from 'jasmine-core';
 import { logger } from './logger';
-import { wrapLine, visibleWidth, ANSI_FULL_REGEX, normalize, normalizeStackTrace } from './utils';
+import { wrapLine, visibleWidth, ANSI_FULL_REGEX, normalizeStackTrace } from './utils';
 import { EXIT_CODES } from './exit-codes';
 import { getMaxWidth, isAnsiMode } from './ansi-constants';
 import { ReporterMessages } from './log-messages';
@@ -12,9 +12,9 @@ import {
   PANEL_RULE,
   panelContentWidth,
   startLiveTerminalView,
+  writeTerminalFrame,
   type LiveTerminalView,
 } from './ink-output';
-import { renderTerminalProgressBar } from './terminal-progress-bar';
 import { getTestifyVersion } from './testify-version';
 
 export interface EnvironmentInfo {
@@ -110,7 +110,6 @@ export class ConsoleReporter {
   private isTTY: boolean;
   private resultPanelLines: string[] | null = null;
   /** Border tone for each final result row; keeps appended sections visually coherent. */
-  private resultPanelLineTones: Array<'green' | 'yellow' | 'red' | undefined> | null = null;
   /** The result panel is redrawn in place while the run is in progress. */
   private resultView: LiveTerminalView | null = null;
   private resultUpdateTimer: NodeJS.Timeout | null = null;
@@ -198,7 +197,7 @@ export class ConsoleReporter {
         const entry = {
           globalErrorType: 'afterAll',
           suite: suite.fullName || suite.description,
-          message: `${suite.fullName || suite.description}: ${failure?.message ?? String(failure)}`,
+          message: failure?.message ?? String(failure),
           stack: failure?.stack,
         };
         const signature = this.globalFailureSignature(entry);
@@ -213,6 +212,7 @@ export class ConsoleReporter {
   private globalFailureSignature(failure: any): string {
     return [
       failure?.globalErrorType ?? failure?.type ?? '',
+      failure?.suite ?? '',
       this.normalizeGlobalFailureMessage(
         failure?.message ?? String(failure),
       ),
@@ -670,6 +670,8 @@ export class ConsoleReporter {
   }
 
   jasmineDone(result?: any) {
+    if (this.interrupted) return;
+
     const globalFailures =
       this.mergeExternalGlobalFailures(
         result,
@@ -690,7 +692,6 @@ export class ConsoleReporter {
     const totalTime = totalTimeMs / 1000;
 
     this.resultPanelLines = [];
-    this.resultPanelLineTones = [];
     this.printTestConfiguration(this.config, true);
 
     // Filter out stale specs (e.g., retried specs that later passed)
@@ -846,10 +847,7 @@ export class ConsoleReporter {
   }
 
   private updateStatusLine() {
-    if (this.appendOnlyResultTable) {
-      this.updateResultTableProgress();
-      return;
-    }
+    if (this.appendOnlyResultTable) return;
     if (this.resultView) {
       // The interactive result table grows on completed suites only. Keeping
       // mutable per-spec counters outside this frame lets the terminal append
@@ -1019,35 +1017,19 @@ export class ConsoleReporter {
 
   private appendResultSection(title: string, lines: string[], color: string): boolean {
     if (!this.resultPanelLines || lines.length === 0) return false;
-    const tone = 'green' as const;
-    this.resultPanelLineTones ??= [];
     if (this.resultPanelLines.length > 0) {
       this.resultPanelLines.push(this.resultRule());
-      this.resultPanelLineTones.push(tone);
     }
     this.resultPanelLines.push(this.colored(['bold', color], title), ...lines);
-    this.resultPanelLineTones.push(...Array(lines.length + 1).fill(tone));
     return true;
   }
 
   private flushResultPanel(): void {
     if (!this.resultPanelLines) return;
     if (this.appendOnlyResultTable) {
-      // Once the final run tone is known, repaint the complete visible result
-      // frame in that tone. During execution the append-only table stays green
-      // to avoid expensive per-spec redraws; completion is the single point at
-      // which green/yellow/red can be applied consistently to every border.
-      const repainted = this.repaintCompletedResultTable(this.resultPanelLines);
-      if (!repainted) {
-        // A table taller than the terminal viewport cannot be addressed safely
-        // with cursor-up sequences (its top is already in scrollback). Preserve
-        // the append-only table in that case instead of duplicating it.
-        this.appendResultTableTrailer(this.resultPanelLines, this.resultPanelLineTones ?? []);
-      }
-      this.appendOnlyResultTable = false;
-      process.stdout.write('\n');
+      this.appendResultTableTrailer(this.resultPanelLines);
+      this.closeAppendOnlyResultTable();
       this.resultPanelLines = null;
-      this.resultPanelLineTones = null;
       return;
     }
     if (this.resultView) {
@@ -1067,7 +1049,6 @@ export class ConsoleReporter {
       this.print(panel + '\n');
     }
     this.resultPanelLines = null;
-    this.resultPanelLineTones = null;
   }
 
   /**
@@ -1104,10 +1085,7 @@ export class ConsoleReporter {
       lines.push(this.colored('white', `${globalIndex}. ${spec.fullName}`) + durationSuffix);
       const expectations = spec.failedExpectations ?? [];
       for (const expectation of expectations) {
-        lines.push(this.colored(
-          'brightRed',
-          `${SYMBOLS.cross} ${this.formatFailureMessage(expectation.message)}`,
-        ));
+        lines.push(this.failureMessageRow(expectation.message ?? 'Unknown expectation failure.'));
         if (expectation.stack) {
           lines.push(...this.prepareStackTrace(expectation.stack).split('\n')
             .map(line => this.colored('gray', line)));
@@ -1163,186 +1141,44 @@ export class ConsoleReporter {
     // frames that become duplicate tables in scrollback.
     this.appendOnlyResultTable = true;
     this.appendedResultSuiteIds.clear();
-    const panelLines = this.renderLiveResultTable().split('\n');
-    const bottom = this.lastRenderedPanelLine(panelLines);
-    const bottomIndex = panelLines.lastIndexOf(bottom);
-    // Leave the bottom border at the cursor. Appended suites replace the
-    // placeholder or pinned footer without disturbing the header separator.
-    process.stdout.write(panelLines.slice(0, bottomIndex + 1).join('\n'));
+    const header = renderTerminalPanel(
+      'TEST RESULTS',
+      [...this.runMetadataLines(this.config), PANEL_RULE],
+      'green',
+      this.showColors,
+    );
+    const rows = header.trimEnd().split('\n');
+    writeTerminalFrame(rows.slice(0, -1).join('\n') + '\n');
   }
 
   private appendCompletedResultSuite(suite: TestSuite): void {
     if (this.appendedResultSuiteIds.has(suite.id)) return;
-    const replacesWaitingRow = this.appendedResultSuiteIds.size === 0;
     this.appendedResultSuiteIds.add(suite.id);
-    this.replaceResultTableBottom(
-      [this.getResultSuiteLine(suite)],
-      true,
-      true,
-      replacesWaitingRow,
-    );
+    writeTerminalFrame(this.renderResultTableRow(this.getResultSuiteLine(suite)) + '\n');
   }
 
-  private repaintCompletedResultTable(trailer: readonly string[]): boolean {
-    if (!this.appendOnlyResultTable || !process.stdout.isTTY) return false;
-
-    const currentPanel = this.renderLiveResultTable();
-    const currentRows = currentPanel.split('\n').filter((line) => line !== '').length;
-    const viewportRows = process.stdout.rows ?? 0;
-    if (viewportRows <= 0 || currentRows > viewportRows) return false;
-
-    const nonEmptyTrailer = trailer.filter((line) => line !== '');
-    const separatedTrailer =
-      nonEmptyTrailer.length > 0 && nonEmptyTrailer[0] !== PANEL_RULE
-        ? [PANEL_RULE, ...nonEmptyTrailer]
-        : nonEmptyTrailer;
-    const finalPanel = renderTerminalPanel(
-      'TEST RESULTS',
-      [
-        ...this.runMetadataLines(this.config),
-        PANEL_RULE,
-        ...this.getResultSuiteLines(),
-        ...separatedTrailer,
-      ],
-      this.getRunTone(),
-      this.showColors,
-    );
-
-    // The cursor is on the current bottom border. Move to the first row of
-    // the visible table, clear that frame, and write one final coherent panel.
-    // This recolors top/bottom borders, separators, and both side borders in
-    // one operation without bringing back per-spec repainting.
-    const up = Math.max(0, currentRows - 1);
-    process.stdout.write(`${up > 0 ? `\x1b[${up}A` : ''}\r\x1b[0J${finalPanel}`);
-    return true;
-  }
-
-  private appendResultTableTrailer(
-    lines: readonly string[],
-    tones: readonly ('green' | 'yellow' | 'red' | undefined)[] = [],
-  ): void {
-    const entries = lines
-      .map((line, index) => ({ line, tone: tones[index] }))
-      .filter(({ line }) => line !== '');
-    if (entries.length > 0 && entries[0].line !== PANEL_RULE) {
-      entries.unshift({ line: PANEL_RULE, tone: 'green' });
+  private appendResultTableTrailer(lines: readonly string[]): void {
+    const rows = lines.filter(line => line !== '');
+    if (rows.length === 0) return;
+    if (this.appendedResultSuiteIds.size === 0 && rows[0] === PANEL_RULE) {
+      rows.shift();
+    } else if (this.appendedResultSuiteIds.size > 0 && rows[0] !== PANEL_RULE) {
+      rows.unshift(PANEL_RULE);
     }
-    // The result table frame is deliberately stable: separators and side
-    // borders stay green regardless of individual result severity. Status
-    // remains visible in the result symbols and section content.
-    this.replaceResultTableBottom(
-      entries.map(({ line }) => line),
-      true,
-      false,
-      this.appendedResultSuiteIds.size === 0,
-      entries.map(({ tone }) => tone),
-    );
+    writeTerminalFrame(rows.map(line => this.renderResultTableRow(line)).join('\n') + '\n');
   }
 
   private closeAppendOnlyResultTable(): void {
     if (!this.appendOnlyResultTable) return;
-    process.stdout.write(`\r\x1b[2K\r${this.resultTableBottom()}\n`);
     this.appendOnlyResultTable = false;
+    const frame = renderTerminalPanel(' ', [], 'green', this.showColors);
+    const bottom = frame.trimEnd().split('\n').at(-1);
+    writeTerminalFrame(bottom + '\n');
   }
 
-  /** Replace the pinned progress row, keeping the panel's bottom border in place. */
-  private updateResultTableProgress(): void {
-    if (!this.appendOnlyResultTable) return;
-    process.stdout.write(
-      `\r\x1b[1A\x1b[2K\r${this.renderResultTableRow(this.getProgressLine())}\n${this.resultTableBottom()}`,
-    );
-  }
-
-  private renderLiveResultTable(): string {
-    return renderTerminalPanel(
-      'TEST RESULTS',
-      [
-        ...this.runMetadataLines(this.config),
-        PANEL_RULE,
-        ...this.getResultSuiteLines(),
-        PANEL_RULE,
-        this.getProgressLine(),
-      ],
-      'green',
-      this.showColors,
-    );
-  }
-
-  private replaceResultTableBottom(
-    lines: readonly string[],
-    removeProgress = false,
-    addProgress = removeProgress,
-    removeWaitingRow = false,
-    tones: readonly ('green' | 'yellow' | 'red' | undefined)[] = [],
-  ): void {
-    const rows = lines
-      .map((line, index) => this.renderResultTableRow(line, tones[index], !addProgress))
-      .join('\n');
-    // The live progress row sits directly above the bottom border. When the
-    // table grows or receives its final trailer, replace that row first so it
-    // remains pinned at the actual bottom instead of being left in the middle.
-    // The pinned footer includes both a rule and the progress row.
-    const rowsToReplace = removeProgress
-      ? removeWaitingRow ? 3 : 2
-      : 0;
-    const cursorUp = rowsToReplace > 0 ? `\x1b[${rowsToReplace}A` : '';
-    const progress = addProgress
-      ? `\n${this.renderResultTableRow(PANEL_RULE)}\n${this.renderResultTableRow(this.getProgressLine())}`
-      : '';
-    process.stdout.write(
-      `\r${cursorUp}\x1b[2K\r${rows}${progress}\n${this.resultTableBottom()}`,
-    );
-  }
-
-  private getProgressLine(): string {
-    const total = this.orderedSpecs?.length ?? this.specById.size;
-    const completed = this.specCount;
-    const safeTotal = Math.max(total, completed, 1);
-    const percent = Math.min(100, Math.round((completed / safeTotal) * 100));
-    const bar = renderTerminalProgressBar(
-      percent,
-      Math.max(8, Math.min(20, this.lineWidth - 41)),
-    );
-    const passed = this.executableSpecCount - this.failureCount - this.pendingSpecs.length;
-    const counts = [
-      this.colored('brightGreen', `${SYMBOLS.passed} ${Math.max(0, passed)}`),
-      this.colored('brightRed', `${SYMBOLS.failed} ${this.failureCount}`),
-    ];
-    if (this.pendingSpecs.length > 0) {
-      counts.push(this.colored('brightYellow', `${SYMBOLS.pending} ${this.pendingSpecs.length}`));
-    }
-    return `${this.colored(['bold', 'white'], 'PROGRESS')} ${completed}/${total || '?'} ${this.colored('brightCyan', bar)} ${percent}%  ${counts.join('  ')}`;
-  }
-
-  private resultTableBottom(): string {
-    const frame = renderTerminalPanel(' ', [], 'green', this.showColors).split('\n');
-    return this.lastRenderedPanelLine(frame);
-  }
-
-  private lastRenderedPanelLine(lines: readonly string[]): string {
-    for (let index = lines.length - 1; index >= 0; index--) {
-      if (lines[index] !== '') return lines[index];
-    }
-    return '';
-  }
-
-  private renderResultTableRow(
-    line: string,
-    tone?: 'green' | 'yellow' | 'red',
-    includeContinuations = false,
-  ): string {
-    // The third body row has the exact same width, borders, and ANSI styling
-    // as a row in the full table; it avoids duplicating Ink's layout rules.
-    // Ink omits an empty Text node. A space keeps separator rows in the body
-    // so index 3 remains a content row rather than the panel's bottom border.
-    const content = line === '' ? ' ' : line;
-    const borderTone = 'green';
-    const frame = renderTerminalPanel(' ', [' ', content], borderTone, this.showColors).split('\n');
-    if (includeContinuations) {
-      // The final trailer can grow vertically because the pinned footer is removed.
-      return frame.slice(3, frame.lastIndexOf(this.lastRenderedPanelLine(frame))).join('\n');
-    }
-    return frame[3] ?? line;
+  private renderResultTableRow(line: string): string {
+    const frame = renderTerminalPanel(' ', [line], 'green', this.showColors);
+    return frame.trimEnd().split('\n').slice(2, -1).join('\n');
   }
 
   private updateResultView(): void {
@@ -1398,7 +1234,7 @@ export class ConsoleReporter {
     const completedIds = [...this.completedSuiteIds];
 
     if (completedIds.length === 0) {
-      return [this.colored('gray', 'Waiting for the first test result...')];
+      return [this.colored('gray', 'Waiting for test results...')];
     }
 
     const lines = completedIds.flatMap((id) => {
@@ -1431,38 +1267,14 @@ export class ConsoleReporter {
     return `${name}${suffix}${padding}${symbols}`;
   }
 
-  /**
-   * Jasmine can embed an entire compiled module in an assertion's actual
-   * value. Keep both sides of the comparison visible, but never let that
-   * diagnostic consume the report with generated source.
-   */
-  private formatFailureMessage(message: unknown): string {
-    const text = String(message ?? 'Unknown expectation failure.').replace(/\r\n?/g, '\n');
-    const comparison = text.match(/^Expected '([\s\S]+)' to ([\s\S]+)$/);
-
-    if (!comparison || comparison[1].length <= 1000) {
-      return text;
-    }
-
-    const [, actual, expectation] = comparison.map(normalize);
-    const preview = (value: string, limit: number) => {
-      if (value.length <= limit) return value;
-      const omitted = value.length - limit;
-      return `${value.slice(0, limit)}... [${omitted.toLocaleString()} chars omitted]`;
-    };
-
-    return `Expected '${preview(actual, 72)}' to ${preview(expectation, 96)}`;
-  }
-
   private printGlobalFailures() {
     const lines: string[] = [];
     this.globalFailures.forEach((failure, index) => {
-      const label = failure.globalErrorType || failure.type || 'global error';
+      const label = failure.suite || failure.globalErrorType || failure.type || 'global error';
       lines.push(this.colored('white', `${index + 1}. ${label}`));
-      lines.push(...wrapLine(normalize(failure.message ?? String(failure)), this.lineWidth - 8, 0)
-        .map(line => this.colored('brightRed', `  ${SYMBOLS.cross} ${line}`)));
+      lines.push(this.failureMessageRow(failure.message ?? failure, '  '));
       if (failure.stack) {
-        lines.push(...wrapLine(this.prepareStackTrace(failure.stack), this.lineWidth - 10, 0)
+        lines.push(...this.prepareStackTrace(failure.stack).split('\n')
           .map(line => this.colored('gray', `    ${line}`)));
       }
       if (index < this.globalFailures.length - 1) lines.push('');
@@ -1482,6 +1294,13 @@ export class ConsoleReporter {
     });
     if (this.appendResultSection('PENDING SPECS', lines, 'yellow')) return;
     this.print(renderTerminalPanel('PENDING SPECS', lines, 'yellow', this.showColors) + '\n');
+  }
+
+  private failureMessageRow(message: unknown, gutter = ''): string {
+    const prefix = `${gutter}${SYMBOLS.cross} `;
+    const indent = ' '.repeat(visibleWidth(prefix));
+    const text = String(message).replace(/\r\n?|\n/g, `\n${indent}`);
+    return this.colored('brightRed', prefix + text);
   }
 
   private pendingReasonText(spec: any): string {
@@ -1539,20 +1358,8 @@ export class ConsoleReporter {
   }
 
   private printFinalStatus(jasmineOverallStatus?: string) {
-    const overallStatus = this.computeOverallStatus(jasmineOverallStatus);
-    const recap = this.finalStatusRecapLines();
-    if (overallStatus === 'passed') {
-      const msg = this.pendingSpecs.length === 0
-        ? ReporterMessages.allTestsPassed()
-        : ReporterMessages.allTestsPassedWithPending(this.pendingSpecs.length);
-      this.printBox(msg, 'green', recap);
-    } else if (overallStatus === 'failed') {
-      this.printBox(ReporterMessages.testsFailed(this.failureCount), 'red', recap);
-    } else if (overallStatus === 'incomplete') {
-      this.printBox(ReporterMessages.testsIncomplete(), 'yellow', recap);
-    } else {
-      this.printBox(ReporterMessages.unknownStatus(overallStatus), 'red', recap);
-    }
+    if (this.computeOverallStatus(jasmineOverallStatus) !== 'incomplete') return;
+    this.printBox(ReporterMessages.testsIncomplete(), 'yellow', this.finalStatusRecapLines());
   }
 
   /** Counts + duration recap printed inside the final status box. */
@@ -1687,6 +1494,7 @@ export class ConsoleReporter {
     }
 
     const totalSpecs = this.specById.size;
+    const globalErrorCount = this.globalFailures.length;
     const executed = passed + failed + pending;
     const duration = `${totalTime.toFixed(3)}s`;
     // The final status box prints right after this and reuses the counts.
@@ -1741,6 +1549,7 @@ export class ConsoleReporter {
     const completionRecap = [
       `${passed} passed`,
       ...(failed > 0 ? [`${failed} failed`] : []),
+      ...(globalErrorCount > 0 ? [`${globalErrorCount} global error${globalErrorCount === 1 ? '' : 's'}`] : []),
       ...(pending > 0 ? [`${pending} pending`] : []),
       ...(incomplete > 0 ? [`${incomplete} incomplete`] : []),
       ...(skipped > 0 ? [`${skipped} skipped`] : []),
@@ -1766,7 +1575,7 @@ export class ConsoleReporter {
       disabled > 0 ||
       notRun > 0;
     const summaryTone =
-      failed > 0
+      failed > 0 || globalErrorCount > 0
         ? 'red'
         : pending > 0 || hasUncompletedSpecs
           ? 'yellow'
@@ -1942,10 +1751,8 @@ export class ConsoleReporter {
     if (this.resultPanelLines) {
       if (liveResultTable && lines.length > 0) {
         this.resultPanelLines.push(PANEL_RULE, ...lines);
-        this.resultPanelLineTones?.push(undefined, ...Array(lines.length).fill(undefined));
       } else {
         this.resultPanelLines.push(...lines);
-        this.resultPanelLineTones?.push(...Array(lines.length).fill(undefined));
       }
       return;
     }
