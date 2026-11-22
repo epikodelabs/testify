@@ -54,7 +54,7 @@ export class FileDiscoveryService {
     const cleanPattern = pattern.startsWith('/') || pattern.startsWith('**') 
       ? pattern 
       : `/${pattern}`;
-    const basePath = norm(path.join(dir, cleanPattern)).replace(/^\//, '');
+    const basePath = norm(path.join(dir, cleanPattern));
     
     try {
       let files = await glob(basePath, { absolute: true, ignore: exclude });
