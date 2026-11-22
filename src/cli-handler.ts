@@ -509,7 +509,7 @@ export class CLIHandler {
         logger.println(CLIMessages.preserveOutputsEnabled());
       }
 
-      await lock.acquire(exclusive);
+      await lock.acquire(exclusive, () => handleSignal('SIGTERM'));
       activeLock = lock;
       releaseLock = () => lock.releaseSync();
       process.on('exit', releaseLock);
