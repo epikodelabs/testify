@@ -1,4 +1,5 @@
-import { getTestifyFile } from './test-metadata';
+/// <reference types="jasmine" preserve="true" />
+import { getTestifyFile } from './test-metadata.js';
 
 export interface TestCatalogSuite {
   id: string;

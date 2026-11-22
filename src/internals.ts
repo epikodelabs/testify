@@ -7,19 +7,19 @@ export {
   CatalogState,
   diffTestCatalogs,
   fingerprintTestCatalog,
-} from './catalog-state';
+} from './catalog-state.js';
 
 export type {
   CatalogChangeSet,
-} from './catalog-state';
+} from './catalog-state.js';
 
 export {
   PlanningEngine,
-} from './planning-engine';
+} from './planning-engine.js';
 
 export type {
   PlanningEngineStats,
-} from './planning-engine';
+} from './planning-engine.js';
 
 export {
   createExecutionPlan,
@@ -28,47 +28,47 @@ export {
   createSuiteExecutionPlan,
   partitionExecutionPlan,
   shardExecutionPlan,
-} from './execution-plan';
+} from './execution-plan.js';
 
 export {
   summarizeExecutionResults,
-} from './execution-result';
+} from './execution-result.js';
 
 export {
   CatalogQuery,
-} from './catalog-query-builder';
+} from './catalog-query-builder.js';
 
 export {
   listCatalogFiles,
   listCatalogSuites,
   listCatalogTests,
-} from './catalog-query';
+} from './catalog-query.js';
 
 export type {
   FileListRow,
   SuiteListRow,
   TestListRow,
-} from './catalog-query';
+} from './catalog-query.js';
 
 export {
   createTestCatalogIndex,
   normalizeSearchText,
   searchIndexEntries,
-} from './test-catalog-index';
+} from './test-catalog-index.js';
 
 export type {
   SearchIndexEntry,
   TestCatalogIndex,
-} from './test-catalog-index';
+} from './test-catalog-index.js';
 
 export {
   findCatalogSpecs,
   findCatalogSuites,
   getSpecIdsForFiles,
   resolveTestSelector,
-} from './test-selection';
+} from './test-selection.js';
 
 export {
   embedClassSource,
   embedFunctionSource,
-} from './embedded-source';
+} from './embedded-source.js';

@@ -1,12 +1,12 @@
 import type {
   TestCatalog,
-} from './test-catalog';
+} from './test-catalog.js';
 import {
   findCatalogSpecs,
   findCatalogSuites,
   getSpecIdsForFiles,
   type TestSelector,
-} from './test-selection';
+} from './test-selection.js';
 import {
   listCatalogFiles,
   listCatalogSuites,
@@ -14,7 +14,7 @@ import {
   type FileListRow,
   type SuiteListRow,
   type TestListRow,
-} from './catalog-query';
+} from './catalog-query.js';
 
 export class CatalogQuery {
   constructor(

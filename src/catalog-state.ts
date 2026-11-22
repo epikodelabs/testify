@@ -1,14 +1,14 @@
 import {
   embedClassSource,
   embedFunctionSource,
-} from './embedded-source';
+} from './embedded-source.js';
 import type {
   TestCatalog,
-} from './test-catalog';
+} from './test-catalog.js';
 import {
   createTestCatalogIndex,
   type TestCatalogIndex,
-} from './test-catalog-index';
+} from './test-catalog-index.js';
 
 export interface CatalogChangeSet {
   version: number;
