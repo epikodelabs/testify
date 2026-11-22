@@ -1,31 +1,31 @@
 import {
   embedClassSource,
-} from './embedded-source';
+} from './embedded-source.js';
 import type {
   TestCatalog,
-} from './test-catalog';
+} from './test-catalog.js';
 import type {
   TestSelector,
-} from './test-selection';
+} from './test-selection.js';
 import type {
   ExecutionPlan,
   ExecutionPlanOptions,
   PlannedExecution,
-} from './execution-plan';
+} from './execution-plan.js';
 import type {
   FileListRow,
   SuiteListRow,
   TestListRow,
-} from './catalog-query';
+} from './catalog-query.js';
 import {
   PlanningEngine,
-} from './planning-engine';
+} from './planning-engine.js';
 import type {
   CatalogChangeSet,
-} from './catalog-state';
+} from './catalog-state.js';
 import {
   CatalogQuery,
-} from './catalog-query-builder';
+} from './catalog-query-builder.js';
 
 export interface RunnerSessionAdapter<TResult> {
   execute(
@@ -415,6 +415,6 @@ export function getEmbeddedRunnerSessionSource():
 
 export type TestifyRunnerSession =
   RunnerSession<
-    import('./execution-result')
+    import('./execution-result.js')
       .ExecutionResult
   >;

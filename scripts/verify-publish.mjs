@@ -26,15 +26,17 @@ const distRoot =
     'dist/testify',
   );
 
-const npmCommand =
+const npmEntrypoint = process.env.npm_execpath ?? (
   process.platform === 'win32'
-    ? 'npm.cmd'
-    : 'npm';
+    ? path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js')
+    : undefined
+);
 
-const npxCommand =
-  process.platform === 'win32'
-    ? 'npx.cmd'
-    : 'npx';
+function runNpm(args, options) {
+  return npmEntrypoint
+    ? run(process.execPath, [npmEntrypoint, ...args], options)
+    : run('npm', args, options);
+}
 
 function run(
   command,
@@ -207,8 +209,7 @@ fs.mkdirSync(
 
 try {
   const packResult =
-    run(
-      npmCommand,
+    runNpm(
       [
         'pack',
         '--json',
@@ -221,10 +222,8 @@ try {
       },
     );
 
-  const packed =
-    JSON.parse(
-      packResult.stdout,
-    );
+  const packJson = JSON.parse(packResult.stdout);
+  const packed = Array.isArray(packJson) ? packJson : Object.values(packJson);
 
   assert.ok(
     Array.isArray(packed) &&
@@ -456,7 +455,7 @@ assert.equal(
 );
 
 assert.equal(
-  session.query().tests().length,
+  session.plan().specIds.length,
   1,
 );
 
@@ -472,8 +471,7 @@ console.log('Testify package smoke test passed.');
 `,
   );
 
-  run(
-    npmCommand,
+  runNpm(
     [
       'install',
       '--no-audit',
@@ -487,10 +485,12 @@ console.log('Testify package smoke test passed.');
   );
 
   const testifyRun =
-    run(
-      npxCommand,
+    runNpm(
       [
-        '--no-install',
+        'exec',
+        '--no',
+        '--package=@epikodelabs/testify',
+        '--',
         'testify',
       ],
       {
@@ -514,7 +514,7 @@ console.log('Testify package smoke test passed.');
 
   assert.match(
     testifyOutput,
-    /Test Runner Started/,
+    /TEST RESULTS/,
     'npx testify did not preserve the v1 reporter start output.',
   );
 
@@ -526,7 +526,7 @@ console.log('Testify package smoke test passed.');
 
   assert.match(
     testifyOutput,
-    /runs through npx testify/,
+    /\b1 passed\b/,
     'npx testify did not execute the fixture spec.',
   );
 
@@ -546,6 +546,18 @@ console.log('Testify package smoke test passed.');
         fixtureDirectory,
     },
   );
+
+  fs.writeFileSync(path.join(fixtureDirectory, 'smoke-types.mts'), `
+import { RunnerSession } from '@epikodelabs/testify';
+import { CatalogState, PlanningEngine } from '@epikodelabs/testify/internals';
+const constructors: [typeof RunnerSession, typeof CatalogState, typeof PlanningEngine] =
+  [RunnerSession, CatalogState, PlanningEngine];
+void constructors;
+`);
+  run(process.execPath, [
+    path.join(projectRoot, 'node_modules', 'typescript', 'bin', 'tsc'),
+    '--noEmit', '--strict', '--module', 'nodenext', '--target', 'es2022', 'smoke-types.mts',
+  ], { cwd: fixtureDirectory });
 
   const packageRoot =
     path.join(

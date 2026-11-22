@@ -1,15 +1,15 @@
 import type {
   TestCatalog,
   TestCatalogSpec,
-} from './test-catalog';
+} from './test-catalog.js';
 import {
   resolveTestSelector,
   type TestSelector,
-} from './test-selection';
+} from './test-selection.js';
 import type {
   ExecutionResult,
   ExecutionSpecResult,
-} from './execution-result';
+} from './execution-result.js';
 
 export interface ExecutionPlan {
   specIds: string[];

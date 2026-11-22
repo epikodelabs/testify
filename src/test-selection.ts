@@ -2,12 +2,12 @@ import {
   createTestCatalogIndex,
   getSpecIdsForSuitesFromIndex,
   searchIndexEntries,
-} from './test-catalog-index';
+} from './test-catalog-index.js';
 import type {
   TestCatalog,
   TestCatalogSpec,
   TestCatalogSuite,
-} from './test-catalog';
+} from './test-catalog.js';
 
 export type TestSelector =
   | string

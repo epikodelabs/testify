@@ -1,13 +1,13 @@
 import {
   embedClassSource,
   embedFunctionSource,
-} from './embedded-source';
+} from './embedded-source.js';
 import type {
   TestCatalog,
-} from './test-catalog';
+} from './test-catalog.js';
 import type {
   TestSelector,
-} from './test-selection';
+} from './test-selection.js';
 import {
   createExecutionPlan,
   partitionExecutionPlan,
@@ -16,14 +16,14 @@ import {
   type ExecutionPlan,
   type ExecutionPlanOptions,
   type PlannedExecution,
-} from './execution-plan';
+} from './execution-plan.js';
 import {
   CatalogState,
   type CatalogChangeSet,
-} from './catalog-state';
+} from './catalog-state.js';
 import type {
   TestCatalogIndex,
-} from './test-catalog-index';
+} from './test-catalog-index.js';
 
 export interface PlanningEngineStats {
   catalogVersion: number;

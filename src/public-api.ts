@@ -6,7 +6,7 @@
  */
 export {
   RunnerSession,
-} from './runner-session';
+} from './runner-session.js';
 
 export type {
   RunnerSessionAdapter,
@@ -14,7 +14,7 @@ export type {
   RunnerSessionRefreshResult,
   RunnerSessionState,
   TestifyRunnerSession,
-} from './runner-session';
+} from './runner-session.js';
 
 export type {
   ExecutionPlan,
@@ -22,19 +22,19 @@ export type {
   ExecutionPlanPredicate,
   ExecutionPlanTest,
   PlannedExecution,
-} from './execution-plan';
+} from './execution-plan.js';
 
 export type {
   ExecutionResult,
   ExecutionSpecResult,
-} from './execution-result';
+} from './execution-result.js';
 
 export type {
   TestSelector,
-} from './test-selection';
+} from './test-selection.js';
 
 export type {
   TestCatalog,
   TestCatalogSpec,
   TestCatalogSuite,
-} from './test-catalog';
+} from './test-catalog.js';
