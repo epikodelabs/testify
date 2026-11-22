@@ -54,7 +54,7 @@ function printHelp(): void {
   logger.println(`  ${vscodeLaunchConfigName}`);
 }
 
-function parseArgs(argv: string[]): RunnerArgs {
+function parseArgs(argv: string[]): RunnerArgs | undefined {
   const args = argv.slice(2);
   const get = (flag: string) => {
     const index = args.indexOf(flag);
@@ -82,7 +82,8 @@ function parseArgs(argv: string[]): RunnerArgs {
     logger.error(JasmineCLIMessages.unknownCommand(command));
     logger.println('');
     printHelp();
-    process.exit(EXIT_CODES.INVALID_USAGE);
+    process.exitCode = EXIT_CODES.INVALID_USAGE;
+    return;
   }
 
   if (initLaunchConfig) {
@@ -100,19 +101,22 @@ function parseArgs(argv: string[]): RunnerArgs {
     logger.error(JasmineCLIMessages.missingSpecArg());
     logger.println('');
     printHelp();
-    process.exit(EXIT_CODES.INVALID_USAGE);
+    process.exitCode = EXIT_CODES.INVALID_USAGE;
+    return;
   }
 
   const spec = norm(path.resolve(process.cwd(), specRaw));
   if (!fs.existsSync(spec)) {
     logger.error(JasmineCLIMessages.specFileNotFound(spec));
-    process.exit(EXIT_CODES.CONFIG_ERROR);
+    process.exitCode = EXIT_CODES.CONFIG_ERROR;
+    return;
   }
 
   const seedRaw = get('--seed');
   if (seedRaw !== undefined && !Number.isFinite(Number(seedRaw))) {
     logger.error(JasmineCLIMessages.invalidSeedValue(seedRaw!));
-    process.exit(EXIT_CODES.INVALID_USAGE);
+    process.exitCode = EXIT_CODES.INVALID_USAGE;
+    return;
   }
 
   return {
@@ -235,16 +239,17 @@ async function loadSpec(specPath: string): Promise<void> {
 
 async function main() {
   const args = parseArgs(process.argv);
+  if (!args) return;
   if (args.help) {
     printHelp();
-    process.exit(EXIT_CODES.SUCCESS);
+    return;
   }
 
   if (args.initLaunchConfig) {
     ProjectSetup.configure(process.cwd());
     configureVsCodeLaunchConfig(process.cwd());
 
-    process.exit(EXIT_CODES.SUCCESS);
+    return;
   }
 
 
@@ -361,7 +366,7 @@ async function main() {
   } else {
     exitCode = EXIT_CODES.SUCCESS;
   }
-  process.exit(exitCode);
+  process.exitCode = exitCode;
 }
 
 main().catch((error) => {
@@ -376,5 +381,5 @@ main().catch((error) => {
       ),
     );
   }
-  process.exit(EXIT_CODES.INTERNAL_ERROR);
+  process.exitCode = EXIT_CODES.INTERNAL_ERROR;
 });
