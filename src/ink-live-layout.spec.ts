@@ -338,7 +338,7 @@ describe('live panel layout replay', () => {
       }
     });
 
-    it('closes directly after the completed suites on interrupt in a narrow terminal', () => {
+    it('closes at the original table width on interrupt after a resize', () => {
       screen = new VirtualScreen(40, 40);
       Object.defineProperty(process.stdout, 'columns', { value: 40, configurable: true });
       const suites = ['First suite', 'Second suite'].map((name) => ({
@@ -356,6 +356,7 @@ describe('live panel layout replay', () => {
       const reporter = new ConsoleReporter({ showColors: true });
       reporter.setCatalog({ suites, specs });
       reporter.jasmineStarted({ totalSpecsDefined: 390 });
+      Object.defineProperty(process.stdout, 'columns', { value: 60, configurable: true });
       suites.forEach((suite, index) => {
         const spec = specs[index];
         reporter.suiteStarted(suite);
@@ -370,7 +371,7 @@ describe('live panel layout replay', () => {
       const firstSuite = visible.findIndex(line => line.includes('First suite'));
       expect(firstSuite).toBeGreaterThan(0);
       expect(visible[firstSuite + 1]).toContain('Second suite');
-      expect(visible[firstSuite + 2]).toMatch(/^╰─+╯$/);
+      expect(visible[firstSuite + 2]).toMatch(/^╰─{31}╯$/);
       const final = visible.join('\n');
       expect(final).toContain('TESTS INTERRUPTED');
       expect(final).not.toContain('Waiting for');
@@ -380,7 +381,7 @@ describe('live panel layout replay', () => {
       expect(screen.visible()).toEqual(visible);
     });
 
-    it('appends each suite and the final summary once', () => {
+    it('appends each suite and the final summary once at the original width after a resize', () => {
       const catalog = {
         suites: [1, 2, 3].map((index) => ({
           id: `suite-${index}`,
@@ -404,6 +405,7 @@ describe('live panel layout replay', () => {
         order: { random: false },
       });
       checkLayout('jasmineStarted');
+      Object.defineProperty(process.stdout, 'columns', { value: 60, configurable: true });
 
       for (const suite of catalog.suites) {
         reporter.suiteStarted(suite);
@@ -430,6 +432,9 @@ describe('live panel layout replay', () => {
       checkLayout('jasmineDone');
 
       const final = screen.visible();
+      const finalTable = final.slice(final.findIndex(line => line.startsWith('╭')));
+      expect(new Set(finalTable.filter(line => /^[╭│├╰]/.test(line)).map(line => line.length)))
+        .toEqual(new Set([73]));
       expect(final.join('\n')).toContain('TEST SUMMARY');
       expect(final.join('\n')).toContain('finished in');
       expect(final.join('\n')).not.toContain('PROGRESS');
