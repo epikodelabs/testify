@@ -113,4 +113,35 @@ describe('HMR path canonicalization', () => {
     expect((manager as any).allFiles).not.toContain(nestedSource);
     expect((manager as any).allFiles).toContain(otherSource);
   });
+
+  it('removes a directory of tests using their compiled module paths', async () => {
+    const manager = createManager();
+    const directory = path.join(tempRoot, 'tests', 'nested');
+    (manager as any).allFiles = [norm(path.join(directory, 'removed.spec.ts'))];
+    const updates: unknown[] = [];
+    manager.on('hmr:update', update => updates.push(update));
+
+    await (manager as any).handleDirectoryRemove(directory);
+    await (manager as any).handleFileRemove(path.join(directory, 'removed.spec.ts'));
+
+    expect(updates).toEqual([
+      jasmine.objectContaining({ type: 'test-remove', path: 'stub.spec.mjs' }),
+    ]);
+  });
+
+  it('queues new directory files before any module update is sent', async () => {
+    const manager = createManager();
+    const directory = path.join(tempRoot, 'tests', 'nested');
+    fs.mkdirSync(directory);
+    const spec = path.join(directory, 'added.spec.ts');
+    fs.writeFileSync(spec, '');
+    const queueRebuild = spyOn<any>(manager, 'queueRebuild').and.resolveTo();
+    const updates = jasmine.createSpy('hmr:update');
+    manager.on('hmr:update', updates);
+
+    await (manager as any).handleDirectoryAdd(directory);
+
+    expect(queueRebuild).toHaveBeenCalledOnceWith(norm(spec), 'add');
+    expect(updates).not.toHaveBeenCalled();
+  });
 });
