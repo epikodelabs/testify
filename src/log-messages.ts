@@ -4,6 +4,7 @@
 // portable and easy to localise / override.
 import { toConsoleSafe } from './ascii-sanitizer';
 import { ExitCodeError } from './exit-codes';
+import { TEST_SERVER_HOST } from './local-test-server';
 
 // %checked%       → ✅  (success / done)
 // %cross%         → x  (error / failure)
@@ -305,7 +306,7 @@ export const HostAdapterMessages = {
 
 export const HttpServerMessages = {
   serverRunning: (port: number) =>
-    `%rocket% Test server running at http://localhost:${port}`,
+    `%rocket% Test server running at http://${TEST_SERVER_HOST}:${port}`,
 
   portBusyRetrying: (port: number) =>
     `%hourglass% Port ${port} is busy. Waiting 3s before reclaiming it...`,
@@ -655,7 +656,7 @@ export const RunnerMessages = {
     `%doc% Generated HMR-enabled test page: index.html`,
 
   testServerRunning: (port: number) =>
-    `%rocket% Test server running at http://localhost:${port}`,
+    `%rocket% Test server running at http://${TEST_SERVER_HOST}:${port}`,
 
   startingBrowserTestSession: () =>
     `%rocket% Starting browser test session...`,

@@ -1,3 +1,4 @@
+import { TEST_SERVER_HOST } from './local-test-server';
 import { spawn, execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -223,7 +224,7 @@ export class BrowserManager {
       // this navigation would time out even after a fully green run. Test
       // completion is awaited explicitly via the jasmineFinished probe below.
       await Promise.race([
-        page.goto(`http://localhost:${port}/index.html`, { waitUntil: 'load', timeout: 120000 }),
+        page.goto(`http://${TEST_SERVER_HOST}:${port}/index.html`, { waitUntil: 'load', timeout: 120000 }),
         interruptPromise,
       ]);
 
@@ -328,7 +329,7 @@ export class BrowserManager {
     options?: { exitOnClose?: boolean }
   ): Promise<void> {
     let browserName = this.config.browser || 'chrome';
-    const url = `http://localhost:${port}/index.html`;
+    const url = `http://${TEST_SERVER_HOST}:${port}/index.html`;
 
     let browser: PlayWright.Browser | null = null;
     try {
