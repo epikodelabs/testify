@@ -90,8 +90,8 @@ export function renderTerminalText(
  * than this budget wraps and its overflow lands on a second visual row that
  * row-by-row consumers (the live result table) never read.
  */
-export function panelContentWidth(): number {
-  return Math.max(1, getMaxWidth() - 11);
+export function panelContentWidth(columns = getMaxWidth()): number {
+  return Math.max(1, columns - 11);
 }
 
 /**
@@ -129,9 +129,10 @@ function wrapPanelRows(lines: readonly string[], budget: number): string[] {
 function renderPlainPanel(
   title: string,
   lines: readonly string[],
-  fullWidth = false,
+  fullWidth: boolean,
+  columns: number,
 ): string {
-  const maxWidth = Math.max(24, getMaxWidth());
+  const maxWidth = Math.max(24, columns);
   const contentWidth = Math.max(
     visibleWidth(title),
     ...lines.filter((line) => line !== PANEL_RULE).map((line) => visibleWidth(line)),
@@ -163,8 +164,9 @@ export function renderTerminalPanel(
   tone: string = 'cyan',
   rich = supportsColor(),
   fullWidth = true,
+  columns = getMaxWidth(),
 ): string {
-  if (!rich || !supportsColor()) return renderPlainPanel(title, lines, fullWidth);
+  if (!rich || !supportsColor()) return renderPlainPanel(title, lines, fullWidth, columns);
 
   const rendered = renderToString(
     createElement(
@@ -177,14 +179,14 @@ export function renderTerminalPanel(
         // Ink's declared width includes the border differently from our plain
         // renderer. Reserve a full five-cell margin so the right border never
         // autowraps and invalidates cursor-up live footer updates.
-        ...(fullWidth ? { width: getMaxWidth() - 7 } : {}),
+        ...(fullWidth ? { width: columns - 7 } : {}),
       },
       createElement(Text, { bold: true, color: tone }, title),
-      ...wrapPanelRows(lines, panelContentWidth()).map((line, index) =>
+      ...wrapPanelRows(lines, panelContentWidth(columns)).map((line, index) =>
         createElement(Text, { key: index }, line),
       ),
     ),
-    { columns: getMaxWidth() },
+    { columns },
   );
 
   const renderedLines = rendered.split('\n');

@@ -115,6 +115,7 @@ export class ConsoleReporter {
   private resultUpdateTimer: NodeJS.Timeout | null = null;
   /** An append-only table remains reliable after it has scrolled off-screen. */
   private appendOnlyResultTable = false;
+  private resultTableColumns?: number;
   private appendedResultSuiteIds = new Set<string>();
   private resultTableUnavailable = false;
   private runCompleted = false;
@@ -1132,12 +1133,15 @@ export class ConsoleReporter {
     // its first row. Keep it append-only rather than emitting replacement
     // frames that become duplicate tables in scrollback.
     this.appendOnlyResultTable = true;
+    this.resultTableColumns = getMaxWidth();
     this.appendedResultSuiteIds.clear();
     const header = renderTerminalPanel(
       'TEST RESULTS',
       [...this.runMetadataLines(this.config), PANEL_RULE],
       'green',
       this.showColors,
+      true,
+      this.resultTableColumns,
     );
     const rows = header.trimEnd().split('\n');
     writeTerminalFrame(rows.slice(0, -1).join('\n') + '\n');
@@ -1163,13 +1167,14 @@ export class ConsoleReporter {
   private closeAppendOnlyResultTable(): void {
     if (!this.appendOnlyResultTable) return;
     this.appendOnlyResultTable = false;
-    const frame = renderTerminalPanel(' ', [], 'green', this.showColors);
+    const frame = renderTerminalPanel(' ', [], 'green', this.showColors, true, this.resultTableColumns);
+    this.resultTableColumns = undefined;
     const bottom = frame.trimEnd().split('\n').at(-1);
     writeTerminalFrame(bottom + '\n');
   }
 
   private renderResultTableRow(line: string): string {
-    const frame = renderTerminalPanel(' ', [line], 'green', this.showColors);
+    const frame = renderTerminalPanel(' ', [line], 'green', this.showColors, true, this.resultTableColumns);
     return frame.trimEnd().split('\n').slice(2, -1).join('\n');
   }
 
@@ -1248,7 +1253,7 @@ export class ConsoleReporter {
       : '';
     // Never exceed the Ink panel body: a Text node that lands past it is
     // wrapped, and this row is read back line by line, which drops the glyphs.
-    const contentWidth = panelContentWidth();
+    const contentWidth = panelContentWidth(this.resultTableColumns);
     const availableName = Math.max(1, contentWidth - visibleWidth(suffix) - visibleWidth(symbols) - 1);
     const name = visibleWidth(this.suiteDisplayName(suite)) > availableName
       ? this.truncateString(this.suiteDisplayName(suite), availableName)
