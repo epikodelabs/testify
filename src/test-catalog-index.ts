@@ -2,7 +2,7 @@ import type {
   TestCatalog,
   TestCatalogSpec,
   TestCatalogSuite,
-} from './test-catalog';
+} from './test-catalog.js';
 
 export interface SearchIndexEntry {
   id: string;

@@ -2,13 +2,13 @@ import type {
   TestCatalog,
   TestCatalogSpec,
   TestCatalogSuite,
-} from './test-catalog';
+} from './test-catalog.js';
 import {
   CatalogQuery,
-} from './catalog-query-builder';
+} from './catalog-query-builder.js';
 import {
   embedClassSource,
-} from './embedded-source';
+} from './embedded-source.js';
 
 export interface TestListRow {
   suiteId: string;
