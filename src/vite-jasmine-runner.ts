@@ -1,3 +1,4 @@
+import { TEST_SERVER_HOST } from './local-test-server';
 import * as fs from 'fs';
 import * as path from 'path';
 import { norm, sanitizeTerminalText } from './utils';
@@ -671,7 +672,7 @@ export class ViteJasmineRunner extends EventEmitter {
     logger.preparationStep('SERVER', 'Starting test server...');
     const server = await this.httpServerManager.startServer();
     this.assertActive();
-    await this.httpServerManager.waitForServerReady(`http://localhost:${this.config.port}/index.html`, 10000);
+    await this.httpServerManager.waitForServerReady(`http://${TEST_SERVER_HOST}:${this.config.port}/index.html`, 10000);
     logger.preparationStep('SERVER', RunnerMessages.testServerRunning(this.config.port!), true);
     this.webSocketManager = new WebSocketManager(this.fileDiscovery, this.config, server, this.consoleReporter);
 
@@ -695,36 +696,9 @@ export class ViteJasmineRunner extends EventEmitter {
     const browserType = this.preparedBrowserType ?? await this.browserManager.checkBrowser(this.config.browser!);
 
     if (!browserType) {
-      logger.warn(RunnerMessages.headlessBrowserUnavailable());
-      this.config.browser = 'node';
-      this.config.headless = true;
-      this.refreshPreparationPlan();
-      logger.preparationStep('RUNNER', 'Generating in-process test runner...');
-      this.nodeTestRunner.generateTestRunner(this.selectedSpecArtifacts);
-      logger.preparationComplete('RUNNER');
-
-      const capture = installConsoleCapture({ suppress: this.config.suppressConsoleLogs });
-      try {
-        const result =
-          await runNodeCli(this.nodeTestRunner, { handleSignals: false, setProcessExitCode: false });
-
-        return getExecutionExitCode(
-          result,
-        );
-      } catch (error) {
-        // NodeTestRunner.start() logs its own failure with the stack; owning
-        // the exit code here keeps the CLI backstop from rendering the same
-        // error a second time. Cleanup runs in the finally below.
-        if (error instanceof ExitCodeError) return error.exitCode;
-        return EXIT_CODES.INTERNAL_ERROR;
-      } finally {
-        const lines = capture.flush();
-        // Plain lines, not logger panels: this is the specs' own console
-        // output, and the result table has already closed.
-        for (const line of lines) process.stdout.write(`${line}\n`);
-        capture.restore();
-        await this.cleanup();
-      }
+      logger.error(`Browser "${this.config.browser}" is unavailable. Install it or explicitly choose --browser node.`);
+      await this.cleanup();
+      return EXIT_CODES.CONFIG_ERROR;
     }
 
     try {
