@@ -148,7 +148,9 @@ export class CLIHandler {
 
     const hasBrowserArg = v.browser !== undefined;
     const browserRaw = requireStringValue(v.browser, CLIMessages.browserArgMissing);
-    const browserName = browserRaw ?? 'chrome';
+    // Normalize once: every downstream node-mode check compares raw strings,
+    // so `--browser NODE` must not reach the headed browser dispatch path.
+    const browserName = (browserRaw ?? 'chrome').toLowerCase();
 
     const hasProjectArg = v.project !== undefined;
     const projectValue = requireStringValue(v.project, CLIMessages.projectArgMissing);
@@ -449,7 +451,7 @@ export class CLIHandler {
               ? false
               : (config.headless || false),
         coverage: coverage ? true : (config.coverage || false),
-        browser: parsed.hasBrowserArg ? browserName : (config.browser || 'chrome'),
+        browser: (parsed.hasBrowserArg ? browserName : (config.browser || 'chrome')).toLowerCase(),
         // CLI contract: plain `testify` always performs a one-shot run.
         // Watch/HMR is opt-in through `--watch`; a stale `watch` value in
         // testify.json must not change the default CLI behavior.

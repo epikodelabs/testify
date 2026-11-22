@@ -25,6 +25,17 @@ describe('Spec file selection', () => {
     expect(findSpecFileMatches([...files, js], 'src/admin/login.spec.ts')).toEqual([files[0]]);
   });
 
+  it('matches case-insensitively on Windows, including drive-letter casing', () => {
+    if (process.platform !== 'win32') return;
+    expect(findSpecFileMatches(files, 'SRC/ADMIN/LOGIN.SPEC.TS')).toEqual([files[0]]);
+    expect(findSpecFileMatches(files, files[0].toLowerCase())).toEqual([files[0]]);
+  });
+
+  it('matches a selector stem that omits the .spec segment', () => {
+    expect(findSpecFileMatches(files, 'src/admin/login')).toEqual([files[0]]);
+    expect(resolveSpecFiles(files, 'login')).toEqual(files);
+  });
+
   it('runs every file with the requested basename in a stable order', () => {
     expect(resolveSpecFiles([files[1], files[0], files[1]], 'login.spec.ts')).toEqual(files);
     expect(resolveSpecFiles([files[0]], 'login.spec.ts')).toEqual([files[0]]);
