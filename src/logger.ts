@@ -78,10 +78,14 @@ export class Logger {
   private preparationFlushed = false;
   private preparationView: LiveTerminalView | null = null;
   private preparationContext = '';
-  private readonly outputEnabled: boolean;
+  private outputEnabled: boolean;
 
   constructor(options: LoggerOptions = {}) {
     this.outputEnabled = options.output !== false;
+  }
+
+  stopOutput(): void {
+    this.outputEnabled = false;
   }
 
   // ─── New API: structured log messages ────────────────────
@@ -226,7 +230,7 @@ export class Logger {
   }
 
   printlnRaw(line = '') {
-    if (areTestLogsSuppressed()) return true;
+    if (areTestLogsSuppressed() || !this.outputEnabled) return true;
 
     this.printRaw(line);
     process.stdout.write('\n');

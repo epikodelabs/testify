@@ -798,7 +798,9 @@ export class ViteJasmineRunner extends EventEmitter {
       const lines = capture.flush();
       // Plain lines, not logger panels: this is the specs' own console
       // output, and the result table has already closed.
-      for (const line of lines) process.stdout.write(`${line}\n`);
+      if (!this.aborting) {
+        for (const line of lines) process.stdout.write(`${line}\n`);
+      }
       capture.restore();
     }
   }
@@ -842,6 +844,7 @@ export class ViteJasmineRunner extends EventEmitter {
     };
 
     const onBrowserClose = async () => {
+      if (this.aborting) return;
       try {
         const promise = new Promise<void>((resolve) => {
           if (!testsCompleted) {
