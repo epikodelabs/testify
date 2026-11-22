@@ -46,7 +46,13 @@ describe('FileDiscoveryService', () => {
 
       fs.writeFileSync(
         path.join(root, 'src', 'browser.ts'),
-        'export const answer = 42;\n',
+        [
+          "// import 'node:fs';",
+          "import type { Stats } from 'node:fs';",
+          'export const snippet = "import \'node:fs\'";',
+          'export const pattern = /process.pid/;',
+          'export const answer = 42;',
+        ].join('\n'),
       );
       fs.writeFileSync(
         path.join(root, 'src', 'node-helper.ts'),
@@ -71,6 +77,10 @@ describe('FileDiscoveryService', () => {
       fs.writeFileSync(
         path.join(root, 'tests', 'process-global.spec.ts'),
         'void process.pid;\n',
+      );
+      fs.writeFileSync(
+        path.join(root, 'tests', 'template-global.spec.ts'),
+        'void `pid=${process.pid}`;\n',
       );
       fs.writeFileSync(
         path.join(root, 'tests', 'transitive-process.spec.ts'),
