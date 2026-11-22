@@ -91,25 +91,35 @@ export class PlanningEngine {
     options:
       ExecutionPlanOptions = {},
   ): PlannedExecution {
+    // A random plan without an explicit seed resolves a fresh seed each call.
+    // Caching it would replay the first generated seed and defeat random
+    // ordering, so only cacheable requests participate in the cache.
+    const cacheable =
+      !(options.random === true && !options.seed);
+
     const key =
-      createPlanCacheKey(
-        this.version,
-        selector,
-        options,
-      );
+      cacheable
+        ? createPlanCacheKey(
+            this.version,
+            selector,
+            options,
+          )
+        : undefined;
 
-    const cached =
-      this.planCache.get(key);
+    if (key !== undefined) {
+      const cached =
+        this.planCache.get(key);
 
-    if (cached) {
-      this.cacheHitsValue++;
+      if (cached) {
+        this.cacheHitsValue++;
 
-      return createPlannedExecution(
-        cloneExecutionPlan(
-          cached,
-        ),
-        this.catalog,
-      );
+        return createPlannedExecution(
+          cloneExecutionPlan(
+            cached,
+          ),
+          this.catalog,
+        );
+      }
     }
 
     this.cacheMissesValue++;
@@ -124,12 +134,14 @@ export class PlanningEngine {
     plan.catalogVersion =
       this.version;
 
-    this.planCache.set(
-      key,
-      cloneExecutionPlan(
-        plan,
-      ),
-    );
+    if (key !== undefined) {
+      this.planCache.set(
+        key,
+        cloneExecutionPlan(
+          plan,
+        ),
+      );
+    }
 
     return plan;
   }
@@ -198,30 +210,33 @@ function createPlanCacheKey(
   selector: TestSelector | undefined,
   options: ExecutionPlanOptions,
 ): string {
-  return [
+  // A structured JSON tuple keeps components unambiguous: selector text such
+  // as `x&suite:S1` can no longer collide with a combined selector object
+  // when the old string delimiters were concatenated.
+  return JSON.stringify([
     version,
     serializeSelector(
       selector,
     ),
     options.random ?? false,
-    options.seed ?? '',
+    options.seed ?? null,
     options.stopOnFailure ?? false,
-  ].join('|');
+  ]);
 }
 
 function serializeSelector(
   selector:
     | TestSelector
     | undefined,
-): string {
+): unknown[] {
   if (selector === undefined) {
-    return 'all';
+    return ['all'];
   }
 
   if (
     typeof selector === 'string'
   ) {
-    return `text:${selector}`;
+    return ['text', selector];
   }
 
   if (
@@ -231,35 +246,30 @@ function serializeSelector(
       'regexp',
       selector.source,
       selector.flags,
-    ].join(':');
+    ];
   }
 
-  const parts: string[] = [];
-
-  if (selector.spec) {
-    parts.push(`spec:${serializeSelectorValue(selector.spec)}`);
-  }
-
-  if (selector.suite) {
-    parts.push(`suite:${serializeSelectorValue(selector.suite)}`);
-  }
-
-  if (selector.file) {
-    parts.push(`file:${serializeSelectorValue(selector.file)}`);
-  }
-
-  return parts.length > 0
-    ? parts.join('&')
-    : 'empty';
+  return [
+    'combined',
+    selector.spec
+      ? serializeSelectorValue(selector.spec)
+      : null,
+    selector.suite
+      ? serializeSelectorValue(selector.suite)
+      : null,
+    selector.file
+      ? serializeSelectorValue(selector.file)
+      : null,
+  ];
 }
 
 function serializeSelectorValue(
   selector: string | RegExp,
-): string {
+): unknown[] {
   return typeof selector ===
     'string'
-    ? selector
-    : `/${selector.source}/${selector.flags}`;
+    ? ['string', selector]
+    : ['regexp', selector.source, selector.flags];
 }
 
 function cloneExecutionPlan(

@@ -85,6 +85,19 @@ describe('TestSelector', () => {
     ).toEqual(['spec2']);
   });
 
+  it('matches a file stem that omits the .spec segment', () => {
+    expect(
+      resolveTestSelector(catalog, { file: 'bindings' }),
+    ).toEqual(['spec2']);
+  });
+
+  it('matches file selectors case-insensitively on Windows', () => {
+    if (process.platform !== 'win32') return;
+    expect(
+      resolveTestSelector(catalog, { file: 'BINDINGS.SPEC.TS' }),
+    ).toEqual(['spec2']);
+  });
+
   it('matches a basename when the CLI does not provide the catalog path', () => {
     const nestedCatalog: TestCatalog = {
       ...catalog,

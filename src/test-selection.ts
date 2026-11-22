@@ -128,11 +128,25 @@ export function getSpecIdsForSuites(
     .map((spec) => spec.id);
 }
 
+function isCaseInsensitiveFileSystem(): boolean {
+  // Path comparisons on Windows must ignore case (and drive-letter casing);
+  // the same module is embedded into browser contexts where `process` may be
+  // absent, so guard the access.
+  return typeof process !== 'undefined' && process.platform === 'win32';
+}
+
 function normalizeFileSelectorValue(value: string): string {
-  return value
+  const normalized = value
     .replace(/\\/g, '/')
     .replace(/^\.\//, '')
-    .replace(/\.(?:[cm]?[jt]sx?)$/i, '');
+    .replace(/\.(?:[cm]?[jt]sx?)$/i, '')
+    // `--file myspec` should match `myspec.spec.ts`: `.spec` is part of the
+    // test-file convention, not of the selector.
+    .replace(/\.spec$/i, '');
+
+  return isCaseInsensitiveFileSystem()
+    ? normalized.toLowerCase()
+    : normalized;
 }
 
 export function fileSelectorMatches(
@@ -227,6 +241,7 @@ export function resolveTestSelector(
 
 export function getEmbeddedTestSelectionSource(): string {
   return [
+    isCaseInsensitiveFileSystem,
     matchesText,
     findCatalogSpecs,
     findCatalogSuites,

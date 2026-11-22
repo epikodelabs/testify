@@ -155,6 +155,80 @@ describe('PlanningEngine', () => {
     expect(engine.plan({ suite: 'Forms', file: 'b.spec.ts' }).specIds).toEqual(['spec2']);
   });
 
+  it('does not collide selectors that contain cache delimiters', () => {
+    const delimiterCatalog: TestCatalog = {
+      suites: [
+        { id: 'suite1', description: 'S1', fullName: 'S1' },
+      ],
+      specs: [
+        { id: 'x', description: 'x', fullName: 'x', suiteId: 'suite1', file: 'x.spec.mjs' },
+      ],
+    };
+
+    const textFirst = new PlanningEngine(delimiterCatalog);
+    expect(textFirst.plan({ spec: 'x&suite:S1' }).specIds).toEqual([]);
+    expect(textFirst.plan({ spec: 'x', suite: 'S1' }).specIds).toEqual(['x']);
+
+    const combinedFirst = new PlanningEngine(delimiterCatalog);
+    expect(combinedFirst.plan({ spec: 'x', suite: 'S1' }).specIds).toEqual(['x']);
+    expect(combinedFirst.plan({ spec: 'x&suite:S1' }).specIds).toEqual([]);
+  });
+
+  it('keeps regular expressions with different flags in distinct cache entries', () => {
+    const flagCatalog: TestCatalog = {
+      suites: [],
+      specs: [
+        { id: 'upper', description: 'UPPER', fullName: 'UPPER', file: 'upper.spec.mjs' },
+        { id: 'lower', description: 'lower', fullName: 'lower', file: 'lower.spec.mjs' },
+      ],
+    };
+    const engine = new PlanningEngine(flagCatalog);
+
+    engine.plan({ spec: /upper/ });
+    engine.plan({ spec: /upper/i });
+
+    expect(engine.stats()).toEqual({
+      catalogVersion: 1,
+      cachedPlans: 2,
+      cacheHits: 0,
+      cacheMisses: 2,
+    });
+  });
+
+  it('does not cache random plans that lack an explicit seed', () => {
+    const engine = new PlanningEngine(catalog);
+    spyOn(Math, 'random').and.returnValues(0.123456789, 0.987654321);
+
+    const first = engine.plan(undefined, { random: true });
+    const second = engine.plan(undefined, { random: true });
+
+    expect(first.seed).toBeDefined();
+    expect(second.seed).toBeDefined();
+    expect(second.seed).not.toBe(first.seed);
+    expect(engine.stats()).toEqual({
+      catalogVersion: 1,
+      cachedPlans: 0,
+      cacheHits: 0,
+      cacheMisses: 2,
+    });
+  });
+
+  it('caches random plans that carry an explicit seed', () => {
+    const engine = new PlanningEngine(catalog);
+
+    const first = engine.plan(undefined, { random: true, seed: 42 });
+    const second = engine.plan(undefined, { random: true, seed: 42 });
+
+    expect(first.seed).toBe(42);
+    expect(second.seed).toBe(42);
+    expect(engine.stats()).toEqual({
+      catalogVersion: 1,
+      cachedPlans: 1,
+      cacheHits: 1,
+      cacheMisses: 1,
+    });
+  });
+
 });
 
 describe('PlanningEngine programmable plans', () => {
