@@ -23,7 +23,7 @@ export class ProcessLock {
         // final path component turns the write into an NTFS alternate data
         // stream (invisible to readdir, so cleanOutputDirectory deletes the
         // live lock) and fails outright with EINVAL on exFAT/SMB volumes.
-        .replace(/^([a-zA-Z]):\//, '$1_')
+        .replace(/:/g, '')
         .replace(/^\//, '')
         .replace(/\//g, '_');
       parts.push(sanitized);

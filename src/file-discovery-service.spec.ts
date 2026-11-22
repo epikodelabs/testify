@@ -25,6 +25,29 @@ describe('FileDiscoveryService', () => {
     } as any;
   }
 
+  it('discovers the same files from absolute and relative directories', async () => {
+    const root = fs.mkdtempSync(path.join(process.cwd(), '.testify-discovery-'));
+
+    try {
+      fs.mkdirSync(path.join(root, 'src'));
+      fs.mkdirSync(path.join(root, 'tests'));
+      fs.writeFileSync(path.join(root, 'src', 'entry.ts'), 'export {};\n');
+      fs.writeFileSync(path.join(root, 'tests', 'entry.spec.ts'), 'export {};\n');
+
+      const absolute = new FileDiscoveryService(createConfig(root, 'node'));
+      const relative = new FileDiscoveryService(
+        createConfig(path.relative(process.cwd(), root), 'node'),
+      );
+
+      const result = await absolute.discoverAllSources();
+      expect(result.srcFiles.map(file => path.basename(file))).toEqual(['entry.ts']);
+      expect(result.specFiles.map(file => path.basename(file))).toEqual(['entry.spec.ts']);
+      expect(await relative.discoverAllSources()).toEqual(result);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('skips Node-only specs in browser mode', async () => {
     const root =
       fs.mkdtempSync(
