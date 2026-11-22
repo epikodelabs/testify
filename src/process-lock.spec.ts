@@ -32,15 +32,15 @@ describe('ProcessLock', () => {
     fs.rmSync(tempRoot, { recursive: true, force: true });
   });
 
-  it('preserves a live lock when process inspection fails', async () => {
+  it('preserves an unverified live PID without signaling it', async () => {
     const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-lock-'));
     const lock = new ProcessLock(undefined, 4321, tempRoot);
     fs.writeFileSync(lock.getPidFilePath(), '123456');
-    spyOn(process, 'kill').and.returnValue(true);
-    spyOn<any>(lock, 'getProcessName').and.rejectWith(new Error('tasklist unavailable'));
+    const kill = spyOn(process, 'kill').and.returnValue(true);
     try {
       await expectAsync(lock.acquire()).toBeRejectedWith(jasmine.objectContaining({ exitCode: EXIT_CODES.CONFIG_ERROR }));
       expect(fs.readFileSync(lock.getPidFilePath(), 'utf8')).toBe('123456');
+      expect(kill).toHaveBeenCalledOnceWith(123456, 0);
     } finally {
       fs.rmSync(tempRoot, { recursive: true, force: true });
     }
