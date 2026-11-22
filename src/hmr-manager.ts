@@ -588,6 +588,7 @@ export class HmrManager extends EventEmitter {
     this.operationQueue = this.operationQueue.then(async () => {
       filePath = this.toCanonicalEventPath(filePath);
       
+      if (!this.allFiles.includes(filePath)) return;
       this.viteConfigBuilder.removeFromInputMap(filePath);
 
       // ✅ CRITICAL: Remove from rebuild queue immediately to prevent build errors
@@ -691,16 +692,6 @@ export class HmrManager extends EventEmitter {
       if (filesToProcess.length) {
         logger.println(HmrMessages.foundFilesInDirectory(filesToProcess.length, dirType));
         
-        // Directory additions don't require full reload
-        const strategy = this.determineUpdateStrategy(filesToProcess, 'addDir');
-        
-        this.emit('hmr:update', {
-          type: strategy.type,
-          path: output,
-          timestamp: Date.now(),
-          reason: strategy.reason
-        });
-        
         filesToProcess.forEach(f => this.queueRebuild(f, 'add'));
       }
     }).catch(error => {
@@ -732,6 +723,17 @@ export class HmrManager extends EventEmitter {
       for (const file of removedFiles) {
         this.rebuildQueue.delete(file);
         this.directChanges.delete(file);
+        const artifact = this.fileDiscovery.getOutputName(file);
+        const compiledPath = path.join(this.config.outDir, artifact);
+        fs.rmSync(compiledPath, { force: true });
+        fs.rmSync(compiledPath + '.map', { force: true });
+        if (this.isTestFile(file)) {
+          this.emit('hmr:update', {
+            type: 'test-remove',
+            path: artifact,
+            timestamp: Date.now(),
+          });
+        }
         
         const dependents = this.reverseDependencyGraph.get(file);
         dependents?.forEach(d => {
@@ -754,13 +756,14 @@ export class HmrManager extends EventEmitter {
       const strategy = this.determineUpdateStrategy(removedFiles, 'unlinkDir');
       this.viteConfigBuilder.removeMultipleFromInputMap(removedFiles);
     
-      this.emit('hmr:update', {
-        type: strategy.type,
-        path: output,
-        timestamp: Date.now(),
-        affectedTests: Array.from(affectedFiles).filter(f => this.isTestFile(f)),
-        reason: strategy.reason
-      });
+      if (strategy.type === 'full-reload') {
+        this.emit('hmr:update', {
+          type: strategy.type,
+          path: this.fileDiscovery.getOutputName(removedFiles[0]),
+          timestamp: Date.now(),
+          reason: strategy.reason,
+        });
+      }
 
       if (this.rebuildMode === 'selective' && affectedFiles.size > 0) {
         affectedFiles.forEach(f => this.queueRebuild(f, 'change'));
