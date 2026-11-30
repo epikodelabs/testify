@@ -81,7 +81,7 @@ export class ViteJasmineRunner extends EventEmitter {
     if (this.config.browser === 'node') {
       return [
         ...common,
-        { label: 'RUNNER', message: 'Prepare in-process test runner' },
+        { label: 'RUNNER', message: 'Prepare Node test runner' },
         { label: 'EXECUTE', message: 'Start Node test session' },
       ];
     }
@@ -233,6 +233,7 @@ export class ViteJasmineRunner extends EventEmitter {
       reporter: this.consoleReporter,
       cwd: this.config.outDir,
       file: 'test-runner.mjs',
+      isolate: true,
       coverage: this.config.coverage,
       suppressConsoleLogs: this.config.suppressConsoleLogs
     });
@@ -457,7 +458,7 @@ export class ViteJasmineRunner extends EventEmitter {
       const runnerPath = path.join(this.config.outDir, 'test-runner.mjs');
       const preserveRunner = this.shouldPreserve() && fs.existsSync(runnerPath) && !this.config.fileFilter;
       if (this.config.headless && this.config.browser === 'node' && !preserveRunner) {
-        logger.preparationStep('RUNNER', 'Generating in-process test runner...');
+        logger.preparationStep('RUNNER', 'Generating Node test runner...');
         this.nodeTestRunner.generateTestRunner(this.selectedSpecArtifacts);
         logger.preparationComplete('RUNNER');
       } else if (this.config.headless && this.config.browser === 'node' && preserveRunner) {
@@ -473,6 +474,7 @@ export class ViteJasmineRunner extends EventEmitter {
 
   async cleanup(): Promise<void> {
     this.cleanupPromise ??= (async () => {
+      this.consoleReporter.closeLiveResults();
       // A failed close must not prevent the other resources from closing.
       const results = await Promise.allSettled([
         this.webSocketManager ? undefined : this.hmrManager?.stop(),
@@ -491,9 +493,7 @@ export class ViteJasmineRunner extends EventEmitter {
   abort(message?: string): number {
     this.aborting = true;
     this.abortExitCode = message === 'SIGTERM' ? EXIT_CODES.SIGTERM : EXIT_CODES.SIGINT;
-    // Signal the browser manager to stop any running browser immediately.
-    // Node-runner mode has no cooperative cancel; it will exit via the
-    // CLI's process.exit() after cleanup.
+    void this.nodeTestRunner.stop();
     this.browserManager.abort((message ?? 'SIGINT') as NodeJS.Signals);
     const exitCode = this.consoleReporter.hasCompletedRun()
       ? (message === 'SIGTERM' ? EXIT_CODES.SIGTERM : EXIT_CODES.SIGINT)
@@ -760,12 +760,14 @@ export class ViteJasmineRunner extends EventEmitter {
       const result =
         await runNodeCli(this.nodeTestRunner, { handleSignals: false, setProcessExitCode: false });
 
+      if (this.aborting) return this.abortExitCode;
       return getExecutionExitCode(
         result,
       );
     } catch (error) {
       // NodeTestRunner.start() already logged the execution error with its
       // stack; swallowing here keeps the CLI backstop from re-rendering it.
+      if (this.aborting) return this.abortExitCode;
       if (error instanceof ExitCodeError) return error.exitCode;
       return EXIT_CODES.INTERNAL_ERROR;
     } finally {
