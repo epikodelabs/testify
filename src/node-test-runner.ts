@@ -38,6 +38,7 @@ export interface TestRunnerOptions {
   coverage?: boolean;
   suppressConsoleLogs?: boolean;
   selector?: TestSelector;
+  isolate?: boolean;
 }
 
 export class NodeTestRunner {
@@ -200,6 +201,8 @@ export class NodeTestRunner {
                   .suppressConsoleLogs,
               selector:
                 this.selector,
+              isolate: this.options.isolate,
+              coverage: this.options.coverage,
             },
           );
 
@@ -226,11 +229,13 @@ export class NodeTestRunner {
 
       throw error;
     } finally {
+      if (this.reporter instanceof ConsoleReporter) this.reporter.closeLiveResults();
       this.isRunning = false;
     }
   }
 
   async stop(): Promise<void> {
+    this.execution.stop();
     this.isRunning = false;
     this.artifacts.clear();
   }

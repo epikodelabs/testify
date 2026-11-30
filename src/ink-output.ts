@@ -94,6 +94,8 @@ export function panelContentWidth(columns = getMaxWidth()): number {
   return Math.max(1, columns - 11);
 }
 
+export const PANEL_CONTINUATION_INDENT = 2;
+
 /**
  * Column where a panel row's message starts, so wrapped continuations align
  * under it instead of hugging the border. Step rows look like
@@ -107,7 +109,7 @@ function rowContinuationIndent(line: string): number {
   const errorPrefix = /^ *(?:✕|\[ERROR\]) /.exec(clean);
   if (errorPrefix) return errorPrefix[0].length;
   const leading = /^ +/.exec(clean);
-  return leading ? leading[0].length : 3;
+  return leading ? leading[0].length : PANEL_CONTINUATION_INDENT;
 }
 
 /**
@@ -223,8 +225,8 @@ const CLEAR_LINE = '\x1b[2K';
 const DISABLE_AUTO_WRAP = '\x1b[?7l';
 const ENABLE_AUTO_WRAP = '\x1b[?7h';
 
-export function writeTerminalFrame(text: string): void {
-  process.stdout.write(DISABLE_AUTO_WRAP + text.replace(/\n/g, '\r\n') + ENABLE_AUTO_WRAP);
+export function writeTerminalFrame(text: string, write = (frame: string) => process.stdout.write(frame)): void {
+  write(DISABLE_AUTO_WRAP + text.replace(/\n/g, '\r\n') + ENABLE_AUTO_WRAP);
 }
 
 function cursorUp(lines: number): string {

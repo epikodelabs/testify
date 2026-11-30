@@ -1,7 +1,7 @@
 import util from 'util';
 import jasmineCore from 'jasmine-core';
 import { logger } from './logger';
-import { wrapLine, visibleWidth, ANSI_FULL_REGEX, normalizeStackTrace } from './utils';
+import { visibleWidth, ANSI_FULL_REGEX, normalizeStackTrace } from './utils';
 import { EXIT_CODES } from './exit-codes';
 import { getMaxWidth, isAnsiMode, supportsColor } from './ansi-constants';
 import { ReporterMessages } from './log-messages';
@@ -9,6 +9,7 @@ import { SYMBOLS, replacePlaceholders } from './symbols';
 import {
   renderTerminalPanel,
   renderTerminalText,
+  PANEL_CONTINUATION_INDENT,
   PANEL_RULE,
   panelContentWidth,
   startLiveTerminalView,
@@ -16,6 +17,7 @@ import {
   type LiveTerminalView,
 } from './ink-output';
 import { getTestifyVersion } from './testify-version';
+import { renderTerminalProgressBar } from './terminal-progress-bar';
 
 export interface EnvironmentInfo {
   node: string;
@@ -115,6 +117,9 @@ export class ConsoleReporter {
   private resultUpdateTimer: NodeJS.Timeout | null = null;
   /** An append-only table remains reliable after it has scrolled off-screen. */
   private appendOnlyResultTable = false;
+  private resultProgressVisible = false;
+  private resultFrameWriter?: (frame: string) => boolean;
+  private releaseResultOutput?: () => void;
   private resultTableColumns?: number;
   private appendedResultSuiteIds = new Set<string>();
   private resultTableUnavailable = false;
@@ -460,7 +465,7 @@ export class ConsoleReporter {
     // Watch/HMR can start a replacement Jasmine run before the preceding run
     // reached jasmineDone. Never let its metadata become rows of that older
     // result table.
-    this.closeAppendOnlyResultTable();
+    this.closeLiveResults();
     this.startTime = Date.now();
     this.runStartedAt = new Date().toLocaleTimeString([], {
       hour: '2-digit',
@@ -691,12 +696,8 @@ export class ConsoleReporter {
     const actualFailedSpecs = this.failedSpecs.filter(s => s.status === 'failed' || s.overallStatus === 'failed');
     const actualPendingSpecs = this.pendingSpecs.filter(s => s.status === 'pending' || s.overallStatus === 'pending');
 
-    if (actualFailedSpecs.length > 0) {
-      this.failedSpecs = actualFailedSpecs;
-      this.printFailures();
-    } else {
-      this.failedSpecs = [];
-    }
+    this.failedSpecs = actualFailedSpecs;
+    if (this.failedSpecs.length > 0) this.printFailures();
 
     this.failureCount =
       this.failedSpecs.length +
@@ -706,12 +707,8 @@ export class ConsoleReporter {
       this.printGlobalFailures();
     }
 
-    if (actualPendingSpecs.length > 0) {
-      this.pendingSpecs = actualPendingSpecs;
-      this.printPendingSpecs();
-    } else {
-      this.pendingSpecs = [];
-    }
+    this.pendingSpecs = actualPendingSpecs;
+    if (this.pendingSpecs.length > 0) this.printSkippedSpecDetails();
 
     this.calculateSuiteStatuses(this.rootSuite);
     const attentionLines = this.getAttentionLines();
@@ -772,7 +769,7 @@ export class ConsoleReporter {
     this.interrupted = true;
     const hadResultView = this.resultView !== null;
     this.stopResultView();
-    this.closeAppendOnlyResultTable();
+    this.closeLiveResults();
 
     if (this.isTTY && hadResultView) {
       // Clear the status line (which is on the line above)
@@ -840,7 +837,10 @@ export class ConsoleReporter {
   }
 
   private updateStatusLine() {
-    if (this.appendOnlyResultTable) return;
+    if (this.appendOnlyResultTable) {
+      this.scheduleResultViewUpdate();
+      return;
+    }
     if (this.resultView) {
       // The interactive result table grows on completed suites only. Keeping
       // mutable per-spec counters outside this frame lets the terminal append
@@ -1021,7 +1021,7 @@ export class ConsoleReporter {
     if (!this.resultPanelLines) return;
     if (this.appendOnlyResultTable) {
       this.appendResultTableTrailer(this.resultPanelLines);
-      this.closeAppendOnlyResultTable();
+      this.closeLiveResults();
       this.resultPanelLines = null;
       return;
     }
@@ -1070,6 +1070,7 @@ export class ConsoleReporter {
   private printFailures() {
     const groups = this.groupFailedSpecsByFile();
     const lines: string[] = [];
+    const indent = ' '.repeat(PANEL_CONTINUATION_INDENT);
     let globalIndex = 0;
 
     const renderSpec = (spec: any) => {
@@ -1078,14 +1079,14 @@ export class ConsoleReporter {
       lines.push(this.colored('white', `${globalIndex}. ${spec.fullName}`) + durationSuffix);
       const expectations = spec.failedExpectations ?? [];
       for (const expectation of expectations) {
-        lines.push(this.failureMessageRow(expectation.message ?? 'Unknown expectation failure.'));
+        lines.push(this.failureMessageRow(expectation.message ?? 'Unknown expectation failure.', indent));
         if (expectation.stack) {
           lines.push(...this.prepareStackTrace(expectation.stack).split('\n')
-            .map(line => this.colored('gray', line)));
+            .map(line => this.colored('gray', indent + line)));
         }
       }
       if (expectations.length === 0 && !(spec.passedExpectations?.length > 0)) {
-        lines.push(this.colored('brightRed', `${SYMBOLS.cross} Spec has no expectations`));
+        lines.push(this.failureMessageRow('Spec has no expectations', indent));
       }
     };
 
@@ -1121,8 +1122,7 @@ export class ConsoleReporter {
     // Browser and isolated Node runners forward events internally, but that
     // does not change the host process's stdout TTY status.
     if (
-      !this.showColors
-      || !this.usesDefaultPrint
+      !this.usesDefaultPrint
       || !process.stdout.isTTY
     ) {
       this.resultTableUnavailable = true;
@@ -1144,13 +1144,44 @@ export class ConsoleReporter {
       this.resultTableColumns,
     );
     const rows = header.trimEnd().split('\n');
-    writeTerminalFrame(rows.slice(0, -1).join('\n') + '\n');
+    this.bufferOutputDuringResults();
+    this.writeResultFrame(rows.slice(0, -1).join('\n') + '\n\x1b[?25l');
+    this.writeResultProgress();
+  }
+
+  private bufferOutputDuringResults(): void {
+    const pending: Array<() => void> = [];
+    this.resultFrameWriter = process.stdout.write.bind(process.stdout);
+    const restore = [process.stdout, process.stderr].map(stream => {
+      const write = stream.write;
+      stream.write = (chunk: string | Uint8Array, encoding?: BufferEncoding | ((error?: Error | null) => void), callback?: (error?: Error | null) => void) => {
+        const data = typeof chunk === 'string' ? chunk : Buffer.from(chunk);
+        const outputEncoding = typeof encoding === 'string' ? encoding : undefined;
+        pending.push(() => { write.call(stream, data, outputEncoding); });
+        const done = typeof encoding === 'function' ? encoding : callback;
+        if (done) process.nextTick(done);
+        return true;
+      };
+      return () => { stream.write = write; };
+    });
+    this.releaseResultOutput = () => {
+      restore.forEach(restoreWrite => restoreWrite());
+      pending.forEach(write => write());
+    };
+  }
+
+  private writeResultFrame(frame: string): void {
+    writeTerminalFrame(frame, this.resultFrameWriter);
   }
 
   private appendCompletedResultSuite(suite: TestSuite): void {
     if (this.appendedResultSuiteIds.has(suite.id)) return;
+    // Replace the footer as one frame so the suite row and the divider below
+    // it arrive together, even when this is the first completed suite.
+    const footerStart = this.resultProgressStart();
     this.appendedResultSuiteIds.add(suite.id);
-    writeTerminalFrame(this.renderResultTableRow(this.getResultSuiteLine(suite)) + '\n');
+    const suiteRow = this.renderResultTableRow(this.getResultSuiteLine(suite));
+    this.writeResultProgress(footerStart + suiteRow + '\n');
   }
 
   private appendResultTableTrailer(lines: readonly string[]): void {
@@ -1161,30 +1192,77 @@ export class ConsoleReporter {
     } else if (this.appendedResultSuiteIds.size > 0 && rows[0] !== PANEL_RULE) {
       rows.unshift(PANEL_RULE);
     }
-    writeTerminalFrame(rows.map(line => this.renderResultTableRow(line)).join('\n') + '\n');
+    this.clearResultProgress();
+    this.writeResultFrame(rows.map(line => this.renderResultTableRow(line)).join('\n') + '\n');
   }
 
-  private closeAppendOnlyResultTable(): void {
+  closeLiveResults(): void {
     if (!this.appendOnlyResultTable) return;
+    this.clearResultProgress();
+    this.stopResultView();
     this.appendOnlyResultTable = false;
     const frame = renderTerminalPanel(' ', [], 'green', this.showColors, true, this.resultTableColumns);
     this.resultTableColumns = undefined;
     const bottom = frame.trimEnd().split('\n').at(-1);
-    writeTerminalFrame(bottom + '\n');
+    this.writeResultFrame(bottom + '\n\x1b[?25h');
+    const releaseOutput = this.releaseResultOutput;
+    this.releaseResultOutput = undefined;
+    this.resultFrameWriter = undefined;
+    releaseOutput?.();
   }
+
 
   private renderResultTableRow(line: string): string {
     const frame = renderTerminalPanel(' ', [line], 'green', this.showColors, true, this.resultTableColumns);
     return frame.trimEnd().split('\n').slice(2, -1).join('\n');
   }
 
+  private writeResultProgress(prefix = ''): void {
+    const total = this.orderedSpecs?.length ?? this.config?.totalSpecsDefined ?? 0;
+    const percent = Math.round(this.specCount / Math.max(total, this.specCount, 1) * 100);
+    const passed = Math.max(0, this.executableSpecCount - this.failureCount - this.pendingSpecs.length);
+    const label = `${this.colored(['bold', 'white'], 'PROGRESS')} ${this.specCount}/${total || '?'}`;
+    const counts = [this.colored('brightGreen', `${SYMBOLS.passed} ${passed}`)];
+    if (this.failureCount) counts.push(this.colored('brightRed', `${SYMBOLS.failed} ${this.failureCount}`));
+    if (this.pendingSpecs.length) counts.push(this.colored('brightYellow', `${SYMBOLS.pending} ${this.pendingSpecs.length}`));
+    const suffix = ` ${percent}%  ${counts.join('  ')}`;
+    const width = panelContentWidth(this.resultTableColumns);
+    const cells = Math.min(20, width - visibleWidth(label + suffix) - 1);
+    let progress = `${label} ${percent}%`;
+    if (visibleWidth(label + suffix) <= width) progress = label + suffix;
+    if (cells > 0) progress = `${label} ${this.colored('brightCyan', renderTerminalProgressBar(percent, cells))}${suffix}`;
+    if (visibleWidth(progress) > width) progress = ' '.repeat(width);
+
+    if (this.resultProgressVisible && !prefix) {
+      this.writeResultFrame(`\x1b[u\r\x1b[1A${this.renderResultTableRow(progress)}\x1b[u`);
+      return;
+    }
+    const lines = this.appendedResultSuiteIds.size > 0 ? [PANEL_RULE, progress] : [progress];
+    const frame = renderTerminalPanel(' ', lines, 'green', this.showColors, true, this.resultTableColumns);
+    // Save the anchor after drawing the footer so it reflects any scrolling
+    // caused by appending suite rows at the bottom of the viewport.
+    this.writeResultFrame(prefix + frame.trimEnd().split('\n').slice(2).join('\n') + '\r\x1b[s');
+    this.resultProgressVisible = true;
+  }
+
+  private clearResultProgress(): void {
+    if (!this.resultProgressVisible) return;
+    this.writeResultFrame(this.resultProgressStart() + '\x1b[J');
+    this.resultProgressVisible = false;
+  }
+
+  private resultProgressStart(): string {
+    return this.appendedResultSuiteIds.size > 0 ? '\x1b[u\r\x1b[2A' : '\x1b[u\r\x1b[1A';
+  }
+
   private updateResultView(): void {
-    this.resultView?.update(this.getResultViewText());
+    if (this.appendOnlyResultTable) this.writeResultProgress();
+    else this.resultView?.update(this.getResultViewText());
   }
 
   /** Coalesce per-spec callbacks into a responsive, bounded redraw rate. */
   private scheduleResultViewUpdate(): void {
-    if (!this.resultView || this.resultUpdateTimer) return;
+    if ((!this.resultView && !this.appendOnlyResultTable) || this.resultUpdateTimer) return;
     this.resultUpdateTimer = setTimeout(() => {
       this.resultUpdateTimer = null;
       this.updateResultView();
@@ -1280,17 +1358,14 @@ export class ConsoleReporter {
     this.print(renderTerminalPanel('GLOBAL ERRORS', lines, 'red', this.showColors) + '\n');
   }
 
-  private printPendingSpecs() {
-    const lines = this.pendingSpecs.flatMap((spec, index) => {
-      const headerLines = wrapLine(`${index + 1}. ${spec.fullName}`, this.lineWidth - 6, 0)
-        .map(line => this.colored('brightYellow', `${SYMBOLS.skip} ${line}`));
-      const reason = this.pendingReasonText(spec);
-      const reasonLines = wrapLine(reason, this.lineWidth - 8, 0)
-        .map(line => this.colored('dim', `    ${line}`));
-      return [...headerLines, ...reasonLines];
-    });
-    if (this.appendResultSection('PENDING SPECS', lines, 'yellow')) return;
-    this.print(renderTerminalPanel('PENDING SPECS', lines, 'yellow', this.showColors) + '\n');
+  private printSkippedSpecDetails() {
+    const indent = ' '.repeat(PANEL_CONTINUATION_INDENT);
+    const lines = this.pendingSpecs.flatMap((spec, index) => [
+      this.colored('brightYellow', `${SYMBOLS.skip} ${index + 1}. ${spec.fullName}`),
+      this.colored('dim', indent + this.pendingReasonText(spec).replace(/\r\n?|\n/g, '\n' + indent)),
+    ]);
+    if (this.appendResultSection('SKIPPED SPECS', lines, 'yellow')) return;
+    this.print(renderTerminalPanel('SKIPPED SPECS', lines, 'yellow', this.showColors) + '\n');
   }
 
   private failureMessageRow(message: unknown, gutter = ''): string {
@@ -1367,7 +1442,7 @@ export class ConsoleReporter {
     const counts: string[] = [];
     if (stats.passed > 0) counts.push(`${stats.passed} passed`);
     if (stats.failed > 0) counts.push(`${stats.failed} failed`);
-    if (stats.pending > 0) counts.push(`${stats.pending} pending`);
+    if (stats.pending > 0) counts.push(`${stats.pending} skipped`);
 
     return [
       ...(counts.length > 0 ? [this.colored('white', counts.join(` ${this.separator} `))] : []),
@@ -1528,14 +1603,11 @@ export class ConsoleReporter {
     if (failed > 0)
       parts.push(this.colored('brightRed', `${SYMBOLS.cross} Failed: ${failed}`));
 
-    if (pending > 0)
-      parts.push(this.colored('brightYellow', `${SYMBOLS.skip} Pending: ${pending}`));
-
     if (incomplete > 0)
       parts.push(this.colored('cyan', `${SYMBOLS.incomplete} Incomplete: ${incomplete}`));
 
-    if (skipped > 0)
-      parts.push(this.colored('gray', `${SYMBOLS.skip} Skipped: ${skipped}`));
+    if (pending + skipped > 0)
+      parts.push(this.colored(pending > 0 ? 'brightYellow' : 'gray', `${SYMBOLS.skip} Skipped: ${pending + skipped}`));
 
     if (disabled > 0)
       parts.push(this.colored('gray', `${SYMBOLS.skip} Disabled: ${disabled}`));
@@ -1547,9 +1619,8 @@ export class ConsoleReporter {
       `${passed} passed`,
       ...(failed > 0 ? [`${failed} failed`] : []),
       ...(globalErrorCount > 0 ? [`${globalErrorCount} global error${globalErrorCount === 1 ? '' : 's'}`] : []),
-      ...(pending > 0 ? [`${pending} pending`] : []),
       ...(incomplete > 0 ? [`${incomplete} incomplete`] : []),
-      ...(skipped > 0 ? [`${skipped} skipped`] : []),
+      ...(pending + skipped > 0 ? [`${pending + skipped} skipped`] : []),
       ...(disabled > 0 ? [`${disabled} disabled`] : []),
       ...(notRun > 0 ? [`${notRun} not run`] : []),
       `finished in ${duration}`,

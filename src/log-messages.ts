@@ -454,10 +454,10 @@ export const NodeRunnerMessages = {
     `%warn%  No JS files found to generate test runner.`,
 
   generatedInProcessRunner: (path: string) =>
-    `%doc% Generated in-process test runner: ${path}`,
+    `%doc% Generated Node test runner: ${path}`,
 
   startingTestRunner: () =>
-    `%rocket% Starting in-process test runner...`,
+    `%rocket% Starting Node test runner...`,
 
   testExecutionError: (message: string) =>
     `%error% Test execution error: ${message}`,

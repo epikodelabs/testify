@@ -17,6 +17,7 @@ import {
   CoverageHost,
 } from './coverage-host';
 import { logger } from './logger';
+import { NodeCliExecution } from './node-cli-execution';
 
 export interface NodeExecutionHostOptions {
   cwd?: string;
@@ -24,9 +25,13 @@ export interface NodeExecutionHostOptions {
   file?: string;
   suppressConsoleLogs?: boolean;
   selector?: TestSelector;
+  isolate?: boolean;
+  coverage?: boolean;
 }
 
 export class NodeExecutionHost {
+  private readonly cliExecution = new NodeCliExecution();
+
   constructor(
     private readonly artifacts:
       NodeArtifactHost,
@@ -41,6 +46,14 @@ export class NodeExecutionHost {
     options:
       NodeExecutionHostOptions = {},
   ): Promise<ExecutionResult> {
+    if (options.isolate) {
+      const host = this.artifacts.resolveRunner(options.cwd, options.file);
+      const { result, coverage } = await this.cliExecution.run(host.file, reporter, options);
+      await this.coverage.generate(coverage).catch(error => {
+        logger.error(`Coverage generation failed: ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
+      });
+      return result;
+    }
     const environment =
       new NodeExecutionEnvironmentHost({
         env: options.env,
@@ -77,5 +90,9 @@ export class NodeExecutionHost {
     });
 
     return result;
+  }
+
+  stop(): void {
+    this.cliExecution.stop();
   }
 }
