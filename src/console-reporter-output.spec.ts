@@ -81,6 +81,8 @@ describe('ConsoleReporter output sink', () => {
 
   it('lists pending specs with their reasons and prints the final status', () => {
     const messages: string[] = [];
+    const pendingName = `sample awaits a fixture ${'with a long description '.repeat(12)}at the end`;
+    const pendingReason = `Waiting for fixture data ${'from a dependent service '.repeat(12)}to arrive`;
     const reporter = new ConsoleReporter({
       showColors: false,
       print: (...args) => messages.push(args.join('')),
@@ -96,16 +98,25 @@ describe('ConsoleReporter output sink', () => {
     reporter.specDone({
       id: 'spec2',
       description: 'awaits a fixture',
-      fullName: 'sample awaits a fixture',
+      fullName: pendingName,
       status: 'pending',
-      pendingReason: 'Waiting for fixture data',
+      pendingReason,
     });
     reporter.jasmineDone({ overallStatus: 'passed', totalTime: 10 });
 
     const output = messages.join('');
-    expect(output).toContain('PENDING SPECS');
-    expect(output).toContain('sample awaits a fixture');
-    expect(output).toContain('Waiting for fixture data');
+    const panel = messages.find(message => message.includes('SKIPPED SPECS')) ?? '';
+    expect(panel).toContain('TEST SUMMARY');
+    const detailText = panel.replace(/[|\s]/g, '');
+    expect(detailText).toContain(pendingName.replace(/\s/g, ''));
+    expect(detailText).toContain(pendingReason.replace(/\s/g, ''));
+    const rows = panel.split('\n').map(row => /^\| (.*) \|$/.exec(row)?.[1] ?? '');
+    const titleRow = rows.findIndex(row => row.includes('sample awaits a fixture'));
+    const reasonRow = rows.findIndex(row => row.includes('Waiting for fixture data'));
+    const titleIndent = rows[titleRow + 1].search(/\S/);
+    expect(titleIndent).toBe(2);
+    expect(rows[reasonRow].search(/\S/)).toBe(titleIndent);
+    expect(rows[reasonRow + 1].search(/\S/)).toBe(titleIndent);
     expect(output).toContain('TEST SUMMARY');
     expect(output).not.toContain('ALL TESTS PASSED');
   });
@@ -298,7 +309,7 @@ describe('ConsoleReporter output sink', () => {
     }
   });
 
-  it('labels Jasmine pending specs as pending in report output', () => {
+  it('labels Jasmine pending specs as skipped in report output', () => {
     const messages: string[] = [];
     const reporter = new ConsoleReporter({
       showColors: false,
@@ -320,8 +331,8 @@ describe('ConsoleReporter output sink', () => {
     reporter.jasmineDone({ overallStatus: 'passed', totalTime: 1 });
 
     const rendered = messages.join('');
-    expect(rendered).toContain('1 pending');
-    expect(rendered).not.toContain('1 skipped');
+    expect(rendered).toContain('1 skipped');
+    expect(rendered).not.toContain('1 pending');
   });
 
   it('names and classifies a Jasmine-disabled spec in the final summary', () => {
@@ -349,7 +360,7 @@ describe('ConsoleReporter output sink', () => {
     expect(rendered).toContain('[disabled] focused suite is disabled');
   });
 
-  it('preserves long failures and stack frames in the live result trailer', () => {
+  it('preserves long failures and stack frames inside the results panel', () => {
     const originalColumns = Object.getOwnPropertyDescriptor(process.stdout, 'columns');
     const originalForceColor = process.env.FORCE_COLOR;
     const originalNoColor = process.env.NO_COLOR;
@@ -358,7 +369,8 @@ describe('ConsoleReporter output sink', () => {
     delete process.env.NO_COLOR;
 
     try {
-      const reporter = new ConsoleReporter({ showColors: true, print: () => {} });
+      const chunks: string[] = [];
+      const reporter = new ConsoleReporter({ showColors: true, print: text => chunks.push(text) });
       const name = 'flattening emission lifetimes concat includes an unusually long specification name';
       const message = 'Expected undefined to equal <jasmine.objectContaining({ emission: 1, durationMs: 25, outcome: "cancel", output: "the assertion message ends here" })>.';
       const bannerError = 'Error: Not implemented functionality. Check the output';
@@ -372,13 +384,10 @@ describe('ConsoleReporter output sink', () => {
         failedExpectations: [{ message, stack }, { message: bannerError }, { message: longComparison }],
       });
 
-      const internal = reporter as any;
-      internal.resultPanelLines = [];
-      internal.printFailures();
-      const write = spyOn(process.stdout, 'write').and.returnValue(true);
-      internal.appendResultTableTrailer(internal.resultPanelLines);
+      reporter.jasmineDone({ overallStatus: 'failed', totalTime: 10 });
 
-      const output = String(write.calls.mostRecent().args[0]).replace(ANSI_FULL_REGEX, '');
+      const output = chunks.find(chunk => chunk.includes('FAILURES'))?.replace(ANSI_FULL_REGEX, '') ?? '';
+      expect(output).toContain('TEST SUMMARY');
       const rows = output.split('\n').map(row => /│ (.*) │/.exec(row)?.[1] ?? '');
       const content = rows.join('').replace(/\s/g, '');
       for (const expected of [name, message, stack, bannerError, longComparison]) {
@@ -386,9 +395,13 @@ describe('ConsoleReporter output sink', () => {
       }
       const firstMessageRow = rows.find(row => row.includes("Expected 'actual value")) ?? '';
       const explicitContinuation = rows.find(row => row.includes('final line of actual value')) ?? '';
+      const titleRow = rows.findIndex(row => row.includes('flattening emission lifetimes'));
+      const titleIndent = rows[titleRow + 1].search(/\S/);
+      expect(titleIndent).toBe(2);
+      expect(firstMessageRow.search(/\S/)).toBe(titleIndent);
+      expect(rows.find(row => row.includes('at UserContext'))?.search(/\S/)).toBe(titleIndent);
       const messageColumn = firstMessageRow.indexOf('Expected');
       expect(messageColumn).toBeGreaterThan(0);
-      expect(rows[rows.indexOf(firstMessageRow) + 1]?.search(/\S/)).toBe(messageColumn);
       expect(explicitContinuation.indexOf('final line of actual value')).toBe(messageColumn);
     } finally {
       if (originalColumns) Object.defineProperty(process.stdout, 'columns', originalColumns);

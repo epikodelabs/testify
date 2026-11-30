@@ -128,9 +128,9 @@ class VirtualScreen {
   }
 
   /** Visible rows, ANSI-stripped and right-trimmed. */
-  visible(): string[] {
+  visible(includeScrollback = false): string[] {
     return this.lines
-      .slice(this.viewportTop)
+      .slice(includeScrollback ? 0 : this.viewportTop)
       .map((line) => stripAnsi(line).replace(/\s+$/, ''));
   }
 }
@@ -338,6 +338,72 @@ describe('live panel layout replay', () => {
       }
     });
 
+    it('keeps Node progress below completed suite rows', () => {
+      jasmine.clock().install();
+      const reporter = new ConsoleReporter({ showColors: true });
+      const suite = { id: 'suite', description: 'Node suite', fullName: 'Node suite' };
+      const spec = { id: 'spec', description: 'passes', fullName: 'Node suite passes', suiteId: suite.id };
+      try {
+        reporter.setCatalog({ suites: [suite], specs: [spec] });
+        reporter.jasmineStarted({ totalSpecsDefined: 1 });
+        expect(screen.visible().join('\n')).toContain('PROGRESS 0/1');
+        process.stdout.write('output from the running spec\n');
+        expect(screen.visible().join('\n')).not.toContain('output from the running spec');
+        reporter.suiteStarted(suite);
+        reporter.specStarted(spec);
+        reporter.specDone({ ...spec, status: 'passed' });
+        jasmine.clock().tick(75);
+        expect(screen.visible().join('\n')).toMatch(/PROGRESS 1\/1 .*100%/);
+        // Simulate a cursor move outside the reporter's intercepted writes.
+        screen.write('\n\n');
+        reporter.suiteDone(suite);
+        const rows = screen.visible();
+        const meter = rows.findIndex(row => row.includes('PROGRESS'));
+        expect(rows[meter - 2]).toContain('Node suite');
+        expect(rows[meter - 1]).toMatch(/^├─+┤$/);
+        expect(rows[meter + 1]).toMatch(/^╰─+╯$/);
+        expect(rows.filter(row => row.includes('PROGRESS')).length).toBe(1);
+      } finally {
+        reporter.jasmineDone({ overallStatus: 'passed', totalTime: 100 });
+        jasmine.clock().uninstall();
+      }
+      expect(screen.visible().join('\n')).toContain('TEST SUMMARY');
+      expect(screen.visible().join('\n')).toContain('Node suite');
+      expect(screen.visible().join('\n')).toContain('output from the running spec');
+      expect(screen.visible().join('\n')).not.toContain('PROGRESS');
+    });
+
+    it('keeps one progress bar while Node suites scroll through the viewport', () => {
+      jasmine.clock().install();
+      screen.viewportRows = 8;
+      const reporter = new ConsoleReporter({ showColors: true });
+      const suites = Array.from({ length: 24 }, (_, index) => ({
+        id: `suite-${index}`, description: `Node suite ${index}`, fullName: `Node suite ${index}`,
+      }));
+      const specs = suites.map(suite => ({
+        id: `${suite.id}-spec`, description: 'passes', fullName: `${suite.fullName} passes`, suiteId: suite.id,
+      }));
+      reporter.setCatalog({ suites, specs });
+      reporter.jasmineStarted({ totalSpecsDefined: specs.length });
+      try {
+        for (const [index, suite] of suites.entries()) {
+          reporter.suiteStarted(suite);
+          reporter.specStarted(specs[index]);
+          reporter.specDone({ ...specs[index], status: 'passed' });
+          reporter.suiteDone(suite);
+          jasmine.clock().tick(75);
+          const rows = screen.visible(true);
+          expect(rows.filter(row => row.includes('PROGRESS')).length).toBe(1);
+          expect(rows.at(-2)).toContain(`PROGRESS ${index + 1}/${specs.length}`);
+        }
+      } finally {
+        reporter.testsAborted();
+        jasmine.clock().uninstall();
+      }
+      expect(screen.visible(true).join('\n')).not.toContain('PROGRESS');
+      expect(screen.visible(true).filter(row => row.includes('Node suite')).length).toBe(suites.length);
+    });
+
     it('closes at the original table width on interrupt after a resize', () => {
       screen = new VirtualScreen(40, 40);
       Object.defineProperty(process.stdout, 'columns', { value: 40, configurable: true });
@@ -354,7 +420,7 @@ describe('live panel layout replay', () => {
       }));
 
       const reporter = new ConsoleReporter({ showColors: true });
-      reporter.setCatalog({ suites, specs });
+      reporter.userAgent(null, suites, specs);
       reporter.jasmineStarted({ totalSpecsDefined: 390 });
       Object.defineProperty(process.stdout, 'columns', { value: 60, configurable: true });
       suites.forEach((suite, index) => {
@@ -364,7 +430,7 @@ describe('live panel layout replay', () => {
         reporter.specDone({ ...spec, status: 'passed' });
         reporter.suiteDone(suite);
       });
-      expect(screen.visible().join('\n')).not.toContain('PROGRESS');
+      expect(screen.visible().join('\n')).toContain('PROGRESS 2/2');
 
       expect(reporter.testsAborted('SIGINT')).toBe(130);
       const visible = screen.visible();
@@ -399,7 +465,7 @@ describe('live panel layout replay', () => {
       };
 
       const reporter = new ConsoleReporter({ showColors: true });
-      reporter.setCatalog(catalog);
+      reporter.userAgent(null, catalog.suites, catalog.specs);
       reporter.jasmineStarted({
         totalSpecsDefined: catalog.specs.length,
         order: { random: false },
