@@ -30,6 +30,7 @@
     "verify:source": "npm run typecheck && npm run test:public-api",
     "verify:package": "node scripts/verify-publish.mjs",
     "verify:release": "npm run verify:source && npm run build && npm run verify:package",
+    "pack:check": "npm pack ./dist/testify --dry-run",
     "prepublishOnly": "npm run verify:release"
   },
   "repository": {

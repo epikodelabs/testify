@@ -9,15 +9,16 @@ const reporterEvents = [
 ] as const;
 
 const bootstrap = `
-  process.once('message', async ({ runner, selector, coverage, suppressConsoleLogs, events }) => {
+  const onMessage = async ({ runner, selector, coverage, suppressConsoleLogs, events }) => {
     globalThis.__testifySuppressLogs = true;
     if (suppressConsoleLogs) {
       for (const method of ['log', 'info', 'debug', 'trace', 'warn', 'table']) console[method] = () => {};
     }
     const send = (message, callback) => {
       try { process.send(message, callback); }
-      catch {
-        // Jasmine can include arbitrary values in failed expectations.
+      catch (serializationError) {
+        // Jasmine can include arbitrary values in failed expectations; resend
+        // a sanitized copy when structured serialization rejects the original.
         process.send(JSON.parse(JSON.stringify(message, (key, value) => {
           if (key === 'actual' || key === 'expected') return undefined;
           return typeof value === 'bigint' ? String(value) : value;
@@ -38,7 +39,8 @@ const bootstrap = `
     await Promise.all([process.stdout, process.stderr].map(stream => new Promise(resolve => stream.write('', resolve))));
     process.once('disconnect', () => process.exit(0));
     process.disconnect();
-  });
+  };
+  process.once('message', onMessage);
 `;
 
 type ChildMessage =
