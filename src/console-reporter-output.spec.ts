@@ -170,6 +170,46 @@ describe('ConsoleReporter output sink', () => {
     }
   });
 
+  it('shows the skipped summary before failures in the result table', () => {
+    const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-log-'));
+    configurePreparationLog(path.join(logDir, 'testify.log'));
+
+    try {
+      const messages: string[] = [];
+      const reporter = new ConsoleReporter({
+        showColors: false,
+        print: (...args) => messages.push(args.join('')),
+      });
+
+      reporter.jasmineStarted({ totalSpecsDefined: 2 });
+      reporter.specDone({
+        id: 'failed',
+        description: 'fails',
+        fullName: 'suite fails',
+        status: 'failed',
+        failedExpectations: [{ message: 'boom', stack: 'Error: boom' }],
+      });
+      reporter.specDone({
+        id: 'pending',
+        description: 'skipped',
+        fullName: 'suite skipped',
+        status: 'pending',
+        pendingReason: 'Temporarily disabled with xdescribe',
+      });
+      reporter.jasmineDone({ overallStatus: 'failed', totalTime: 1 });
+
+      const output = messages.join('');
+      const skipped = output.indexOf('SKIPPED SPECS');
+      const failures = output.indexOf('FAILURES');
+      expect(skipped).toBeGreaterThanOrEqual(0);
+      expect(failures).toBeGreaterThanOrEqual(0);
+      expect(skipped).toBeLessThan(failures);
+    } finally {
+      configurePreparationLog(null);
+      fs.rmSync(logDir, { recursive: true, force: true });
+    }
+  });
+
   it('reports nested afterAll failures delivered via suiteDone', () => {
     const messages: string[] = [];
 
