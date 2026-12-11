@@ -1,6 +1,7 @@
 import { cliDependencies, CLIHandler } from './cli-handler';
 import { ConfigManager } from './config-manager';
 import { ProcessLock } from './process-lock';
+import { ProjectSetup } from './project-setup';
 import { logger } from './logger';
 import { EXIT_CODES } from './exit-codes';
 
@@ -74,6 +75,26 @@ describe('Testify CLI flags', () => {
       expect(logger.printlnRaw).toHaveBeenCalledWith(jasmine.stringMatching(/^testify /));
       (logger.printlnRaw as jasmine.Spy).calls.reset();
     }
+  });
+
+  it('accepts the init positional and initializes the project', async () => {
+    process.argv = ['node', 'testify', 'init'];
+    spyOn(ConfigManager, 'initViteJasmineConfig');
+    spyOn(ProjectSetup, 'configure');
+
+    const exitCode = await CLIHandler.run();
+
+    expect(exitCode).toBe(EXIT_CODES.SUCCESS);
+    expect(ConfigManager.initViteJasmineConfig).toHaveBeenCalledWith('testify.json');
+    expect(ProjectSetup.configure).toHaveBeenCalledWith(process.cwd());
+  });
+
+  it('rejects unknown positional commands', async () => {
+    process.argv = ['node', 'testify', 'nonsense'];
+
+    const exitCode = await CLIHandler.run();
+
+    expect(exitCode).toBe(EXIT_CODES.INVALID_USAGE);
   });
 
   it('loads an alternate config file passed via --config', async () => {
