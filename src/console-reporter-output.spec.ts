@@ -72,7 +72,7 @@ describe('ConsoleReporter output sink', () => {
     const details = output.slice(detailStart, summaryStart).split('\n')
       .map(line => /^\| (.*) \|$/.exec(line)?.[1] ?? '');
     expect(details.map(line => line.trim()).filter(Boolean).join(' '))
-      .toContain(message.replace('\n', ' '));
+      .toContain(message.replace(/\n/g, ' '));
     const start = details.find(line => line.includes('This test suite')) ?? '';
     const continuation = details.find(line => line.includes('It is a placeholder')) ?? '';
     expect(continuation.indexOf('It is a placeholder')).toBe(start.indexOf('This test suite'));
