@@ -6,7 +6,16 @@ import { logger } from './logger';
 import { EXIT_CODES } from './exit-codes';
 import { norm } from './utils';
 
+export type VsCodeLaunchFlavor = 'testify' | 'jasmine';
+
 export const vscodeLaunchConfigName = 'Debug current spec (testify)';
+export const jasmineVsCodeLaunchConfigName = 'Debug current spec (jasmine)';
+
+function launchConfigName(flavor: VsCodeLaunchFlavor): string {
+  return flavor === 'jasmine'
+    ? jasmineVsCodeLaunchConfigName
+    : vscodeLaunchConfigName;
+}
 
 function getRuntimeEnv(): NodeJS.ProcessEnv {
   const runtimeProcess = (globalThis as any).process as NodeJS.Process | undefined;
@@ -23,33 +32,66 @@ function isRunningInVsCode(): boolean {
   );
 }
 
-function getDefaultVsCodeLaunchConfiguration(): Record<string, unknown> {
+function getDefaultVsCodeLaunchConfiguration(
+  flavor: VsCodeLaunchFlavor,
+): Record<string, unknown> {
+  const jasmine = flavor === 'jasmine';
   return {
     type: 'node',
     request: 'launch',
-    name: vscodeLaunchConfigName,
+    name: launchConfigName(flavor),
     runtimeExecutable: 'node',
     runtimeArgs: ['--enable-source-maps'],
-    program: '${workspaceFolder}/node_modules/@epikodelabs/testify/bin/testify',
-    args: ['--browser', 'node', '--file', '${file}'],
+    program:
+      '${workspaceFolder}/node_modules/@epikodelabs/testify/bin/' +
+      (jasmine ? 'jasmine' : 'testify'),
+    args: jasmine
+      ? ['--spec', '${file}']
+      : ['--browser', 'node', '--file', '${file}'],
     cwd: '${workspaceFolder}',
     console: 'integratedTerminal',
     skipFiles: ['<node_internals>/**'],
   };
 }
 
-function writeVsCodeLaunchConfig(cwd: string): void {
+function matchesSingleSpecConfig(
+  candidate: any,
+  flavor: VsCodeLaunchFlavor,
+): boolean {
+  if (!candidate || typeof candidate !== 'object') return false;
+  if (candidate.name === launchConfigName(flavor)) return true;
+
+  const program =
+    typeof candidate.program === 'string'
+      ? candidate.program.replace(/\\/g, '/')
+      : '';
+  const args = Array.isArray(candidate.args) ? candidate.args : [];
+  const jasmineEntry =
+    program.endsWith('/bin/jasmine') && args.includes('--spec');
+
+  if (flavor === 'jasmine') return jasmineEntry;
+
+  // `testify init` also migrates legacy jasmine single-spec entries.
+  const testifyEntry =
+    program.endsWith('/bin/testify') && args.includes('--file');
+  return jasmineEntry || testifyEntry;
+}
+
+function writeVsCodeLaunchConfig(
+  cwd: string,
+  flavor: VsCodeLaunchFlavor,
+): void {
   const vscodeDir = norm(path.resolve(cwd, '.vscode'));
   const launchJsonPath = norm(path.join(vscodeDir, 'launch.json'));
-  const config = getDefaultVsCodeLaunchConfiguration();
+  const config = getDefaultVsCodeLaunchConfiguration(flavor);
 
   fs.mkdirSync(vscodeDir, { recursive: true });
 
   if (!fs.existsSync(launchJsonPath)) {
     const launchJson = { version: '0.2.0', configurations: [config] };
     fs.writeFileSync(launchJsonPath, `${JSON.stringify(launchJson, null, 2)}\n`);
-    logger.println(JasmineCLIMessages.createdVsCodeLaunchConfig(launchJsonPath));
-    logger.println(JasmineCLIMessages.addedVsCodeConfiguration(vscodeLaunchConfigName));
+    logger.println(JasmineCLIMessages.createdVsCodeLaunchConfig());
+    logger.println(JasmineCLIMessages.addedVsCodeConfiguration(launchConfigName(flavor)));
     return;
   }
 
@@ -66,7 +108,7 @@ function writeVsCodeLaunchConfig(cwd: string): void {
       logger.error(String(error));
       logger.println('');
       logger.println(JasmineCLIMessages.addConfigManually());
-      logger.println(`${JSON.stringify(getDefaultVsCodeLaunchConfiguration(), null, 2)}`);
+      logger.println(`${JSON.stringify(getDefaultVsCodeLaunchConfiguration(flavor), null, 2)}`);
       process.exit(EXIT_CODES.CONFIG_ERROR);
     }
   }
@@ -74,46 +116,37 @@ function writeVsCodeLaunchConfig(cwd: string): void {
   if (!parsed || typeof parsed !== 'object') parsed = {};
   if (!Array.isArray(parsed.configurations)) parsed.configurations = [];
 
-  const existingIndex = parsed.configurations.findIndex((c: any) => {
-    if (!c || typeof c !== 'object') return false;
-    if (c.name === vscodeLaunchConfigName) return true;
-
-    const program = typeof c.program === 'string' ? c.program.replace(/\\/g, '/') : '';
-    const args = Array.isArray(c.args) ? c.args : [];
-    // Migrate both the legacy jasmine single-spec entry and earlier
-    // testify-style entries in place.
-    const legacyJasmine =
-      program.endsWith('/bin/jasmine') && args.includes('--spec');
-    const testifyEntry =
-      program.endsWith('/bin/testify') && args.includes('--file');
-    return legacyJasmine || testifyEntry;
-  });
+  const existingIndex = parsed.configurations.findIndex((c: any) =>
+    matchesSingleSpecConfig(c, flavor),
+  );
 
   parsed.version ??= '0.2.0';
 
   if (existingIndex !== -1) {
     parsed.configurations[existingIndex] = config;
     fs.writeFileSync(launchJsonPath, `${JSON.stringify(parsed, null, 2)}\n`);
-    logger.println(JasmineCLIMessages.updatedVsCodeLaunchConfig(launchJsonPath));
+    logger.println(JasmineCLIMessages.updatedVsCodeLaunchConfig());
     return;
   }
 
   parsed.configurations.unshift(config);
   fs.writeFileSync(launchJsonPath, `${JSON.stringify(parsed, null, 2)}\n`);
-  logger.println(JasmineCLIMessages.updatedVsCodeLaunchConfig(launchJsonPath));
-  logger.println(JasmineCLIMessages.addedVsCodeConfiguration(vscodeLaunchConfigName));
+  logger.println(JasmineCLIMessages.updatedVsCodeLaunchConfig());
+  logger.println(JasmineCLIMessages.addedVsCodeConfiguration(launchConfigName(flavor)));
 }
 
 /**
- * Creates or updates `.vscode/launch.json` with the current single-spec
- * debug configuration, which runs the current file through the Testify CLI in
- * Node mode. Existing jasmine-style entries (including legacy ones that still
- * carry the removed esm-loader) and earlier testify-style entries are replaced
- * in place, and unrelated configurations are preserved. Shared by `testify
- * init` and `jasmine init`.
+ * Creates or updates `.vscode/launch.json` with the current single-spec debug
+ * configuration. The testify flavor runs the current file through the Testify
+ * CLI in Node mode and also migrates legacy jasmine entries. The jasmine
+ * flavor keeps the standalone jasmine CLI's `--spec` configuration. Unrelated
+ * configurations are preserved in both cases.
  */
-export function configureVsCodeLaunchConfig(cwd: string): void {
-  writeVsCodeLaunchConfig(cwd);
+export function configureVsCodeLaunchConfig(
+  cwd: string,
+  flavor: VsCodeLaunchFlavor = 'testify',
+): void {
+  writeVsCodeLaunchConfig(cwd, flavor);
 
   if (!isRunningInVsCode()) {
     logger.println('VS Code was not detected, but .vscode/launch.json was configured successfully.');

@@ -523,8 +523,8 @@ export const JasmineCLIMessages = {
   openVsCodeTerminalHint: () =>
     `%info% Open VS Code, then run this from the integrated terminal (Terminal -> New Terminal).`,
 
-  createdVsCodeLaunchConfig: (path: string) =>
-    `%info% Created VS Code launch config at ${path}`,
+  createdVsCodeLaunchConfig: () =>
+    `%info% Created VS Code launch config`,
 
   addedVsCodeConfiguration: (name: string) =>
     `Added configuration: ${name}`,
@@ -538,8 +538,8 @@ export const JasmineCLIMessages = {
   vsCodeConfigAlreadyContains: (name: string) =>
     `%info% VS Code launch config already contains: ${name}`,
 
-  updatedVsCodeLaunchConfig: (path: string) =>
-    `%info% Updated VS Code launch config at ${path}`,
+  updatedVsCodeLaunchConfig: () =>
+    `%info% Updated VS Code launch config`,
 
   unhandledRejection: (message: string) =>
     `%error% ${message}`,

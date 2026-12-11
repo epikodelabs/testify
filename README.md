@@ -241,7 +241,8 @@ Initialize editor support once:
 npx testify init
 ```
 
-`npx jasmine init` configures the same `.vscode/launch.json` entry.
+`npx jasmine init` configures its own `Debug current spec (jasmine)` entry for
+the standalone jasmine CLI.
 
 The generated launch configuration runs the current file with the Testify CLI:
 
