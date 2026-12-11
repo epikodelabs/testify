@@ -155,7 +155,8 @@ describe('ConsoleReporter output sink', () => {
       reporter.jasmineDone({ overallStatus: 'passed', totalTime: 10 });
 
       const output = messages.join('');
-      expect(output).toContain('2 specs skipped');
+      expect(output).toContain('SKIPPED SPECS');
+      expect(output).not.toContain('specs skipped');
       expect(output).toContain('2 × Waiting for fixture data');
       expect(output).toContain('Details:');
       expect(output).not.toContain('suite first pending');
