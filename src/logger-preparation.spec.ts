@@ -1,5 +1,9 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { Logger } from './logger';
 import { ANSI_FULL_REGEX } from './ansi-constants';
+import { configurePreparationLog } from './preparation-log';
 
 function panelText(panel: string): string {
   return panel.replace(ANSI_FULL_REGEX, '').split('\n')
@@ -127,6 +131,58 @@ describe('Logger preparation pipeline', () => {
       else delete (process.stdout as { columns?: number }).columns;
       if (originalRows) Object.defineProperty(process.stdout, 'rows', originalRows);
       else delete (process.stdout as { rows?: number }).rows;
+    }
+  });
+
+  it('keeps preparation warning details in the log and prints only the headline', () => {
+    const originalIsTTY = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
+    const originalWrite = Object.getOwnPropertyDescriptor(process.stdout, 'write');
+    const previousSuppression = (globalThis as any).__testifySuppressLogs;
+    const originalNoColor = process.env.NO_COLOR;
+    const writes: string[] = [];
+    const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-log-'));
+    const logPath = path.join(logDir, 'testify.log');
+
+    Object.defineProperty(process.stdout, 'isTTY', { value: false, configurable: true });
+    Object.defineProperty(process.stdout, 'write', {
+      value: ((chunk: unknown) => { writes.push(String(chunk)); return true; }),
+      configurable: true,
+      writable: true,
+    });
+    (globalThis as any).__testifySuppressLogs = false;
+    process.env.NO_COLOR = '1';
+
+    try {
+      configurePreparationLog(logPath);
+
+      const logger = new Logger();
+      logger.preparationStart('');
+      logger.warn(
+        'Browser compatibility excluded 2 spec file(s) (2 via Node-only imports).\n' +
+        '  - excluded-a.ts\n' +
+        '  - excluded-b.ts',
+      );
+      logger.flushPreparation();
+
+      const terminal = writes.join('').replace(ANSI_FULL_REGEX, '');
+      expect(terminal).toContain('Browser compatibility excluded 2 spec file(s)');
+      expect(terminal).toContain('1 preparation warning written to');
+      expect(terminal).not.toContain('excluded-a.ts');
+
+      const log = fs.readFileSync(logPath, 'utf8');
+      expect(log).toContain('Browser compatibility excluded 2 spec file(s)');
+      expect(log).toContain('excluded-a.ts');
+      expect(log).toContain('excluded-b.ts');
+    } finally {
+      configurePreparationLog(null);
+      fs.rmSync(logDir, { recursive: true, force: true });
+      (globalThis as any).__testifySuppressLogs = previousSuppression;
+      if (originalNoColor === undefined) delete process.env.NO_COLOR;
+      else process.env.NO_COLOR = originalNoColor;
+      if (originalWrite) Object.defineProperty(process.stdout, 'write', originalWrite);
+      else delete (process.stdout as { write?: unknown }).write;
+      if (originalIsTTY) Object.defineProperty(process.stdout, 'isTTY', originalIsTTY);
+      else delete (process.stdout as { isTTY?: boolean }).isTTY;
     }
   });
 

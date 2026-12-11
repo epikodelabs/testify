@@ -1,7 +1,11 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import {
   ConsoleReporter,
 } from './console-reporter';
 import { ANSI_FULL_REGEX } from './utils';
+import { configurePreparationLog } from './preparation-log';
 import { renderTerminalPanel } from './ink-output';
 import { SYMBOLS } from './symbols';
 import { setAnsiMode } from './ansi-constants';
@@ -119,6 +123,51 @@ describe('ConsoleReporter output sink', () => {
     expect(rows[reasonRow + 1].search(/\S/)).toBe(titleIndent);
     expect(output).toContain('TEST SUMMARY');
     expect(output).not.toContain('ALL TESTS PASSED');
+  });
+
+  it('summarizes skipped specs by reason and writes the details to the log', () => {
+    const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-log-'));
+    const logPath = path.join(logDir, 'testify.log');
+    configurePreparationLog(logPath);
+
+    try {
+      const messages: string[] = [];
+      const reporter = new ConsoleReporter({
+        showColors: false,
+        print: (...args) => messages.push(args.join('')),
+      });
+
+      reporter.jasmineStarted({ totalSpecsDefined: 2 });
+      reporter.specDone({
+        id: 'spec1',
+        description: 'first',
+        fullName: 'suite first pending',
+        status: 'pending',
+        pendingReason: 'Waiting for fixture data',
+      });
+      reporter.specDone({
+        id: 'spec2',
+        description: 'second',
+        fullName: 'suite second pending',
+        status: 'pending',
+        pendingReason: 'Waiting for fixture data',
+      });
+      reporter.jasmineDone({ overallStatus: 'passed', totalTime: 10 });
+
+      const output = messages.join('');
+      expect(output).toContain('2 specs skipped');
+      expect(output).toContain('2 × Waiting for fixture data');
+      expect(output).toContain('Details:');
+      expect(output).not.toContain('suite first pending');
+
+      const log = fs.readFileSync(logPath, 'utf8');
+      expect(log).toContain('suite first pending');
+      expect(log).toContain('suite second pending');
+      expect(log).toContain('Waiting for fixture data');
+    } finally {
+      configurePreparationLog(null);
+      fs.rmSync(logDir, { recursive: true, force: true });
+    }
   });
 
   it('reports nested afterAll failures delivered via suiteDone', () => {
