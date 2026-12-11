@@ -7,13 +7,15 @@
 - Node-mode runs buffer spec console output while the live result table is on screen and flush it after the table closes. Interleaved writes used to desynchronize the reporter's cursor-tracked redraw, stacking duplicate progress and suite rows.
 - The live result table updates its progress footer and appends completed suite rows as a single frame, so the footer and the divider below it stay aligned even when the first suite completes.
 - Aborting a run stops the isolated Node test process, and cleanup or abort no longer throws when a partially initialized runner has no live reporter or Node test runner attached.
+- Isolated Node runs relay a child failure's stack verbatim instead of wrapping it again, so "Test execution error" no longer prints a doubled `Error: Error:` prefix.
 - Static file serving validates every resolved path against its allowed root, and terminal text scanning uses linear patterns that cannot be driven into polynomial backtracking by adversarial output. The CI workflows now grant the `GITHUB_TOKEN` read-only access.
 - `testify init` works again: Commander 14 no longer rejects the `init` positional before Testify validates it.
 
 ### Changed
 
 - Node-mode executions run in an isolated child process so the CLI owns the terminal. The preparation messages now say "Node test runner" instead of "in-process test runner".
-- Interrupted and incomplete run statuses print as plain status lines instead of full-width panels.
+- Incomplete run statuses print as plain status lines instead of full-width panels.
+- Interrupting a run prints no banner; the CLI reports the abort only through its exit code (`130` for SIGINT, `143` for SIGTERM).
 - The standalone `jasmine` reporter no longer lists every skipped spec; the run summary still reports the skipped count.
 - In a color terminal, the standalone `jasmine` reporter draws only the TEST RUN panel, updating its passed/failed/skipped counters as specs complete. The dot progress line is drawn inside that panel, above the counters. Spec console output is buffered until the run ends so it cannot corrupt the live frame.
 - Preparation warning details and skipped-spec lists are written to `testify.log` next to the build output. The terminal shows a deciphered headline for preparation warnings and a per-reason summary for skipped specs.
