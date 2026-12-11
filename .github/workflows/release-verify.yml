@@ -11,6 +11,9 @@ on:
       - 'vite.*.config.ts'
       - 'tsconfig*.json'
 
+permissions:
+  contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
