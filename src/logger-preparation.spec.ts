@@ -166,7 +166,7 @@ describe('Logger preparation pipeline', () => {
 
       const terminal = writes.join('').replace(ANSI_FULL_REGEX, '');
       expect(terminal).toContain('Browser compatibility excluded 2 spec file(s)');
-      expect(terminal).toContain('1 preparation warning written to');
+      expect(terminal).not.toContain('preparation warning written to');
       expect(terminal).not.toContain('excluded-a.ts');
 
       const log = fs.readFileSync(logPath, 'utf8');
