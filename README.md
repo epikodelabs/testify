@@ -233,7 +233,7 @@ Coverage cannot be combined with watch mode.
 
 ## Single-Spec Debugging
 
-Testify also provides a Jasmine CLI for running an individual spec directly in Node.js.
+Testify configures VS Code to debug the current spec through its Node runner.
 
 Initialize editor support once:
 
@@ -241,20 +241,20 @@ Initialize editor support once:
 npx testify init
 ```
 
-`npx jasmine init` configures the same `.vscode/launch.json` entry for
-single-spec debugging.
+`npx jasmine init` configures the same `.vscode/launch.json` entry.
 
-The Jasmine CLI uses `tsx` and the nearest TypeScript project configuration automatically. Testify also resolves extensionless relative imports and directory indexes consistently with its browser runner.
-
-Run a single spec:
+The generated launch configuration runs the current file with the Testify CLI:
 
 ```bash
 node --enable-source-maps \
-  ./node_modules/@epikodelabs/testify/bin/jasmine \
-  --spec ./tests/example.spec.ts
+  ./node_modules/@epikodelabs/testify/bin/testify \
+  --browser node \
+  --file ./tests/example.spec.ts
 ```
 
-This is useful when you want to debug one test file directly without running the complete suite.
+Testify uses `tsx` and the nearest TypeScript project configuration automatically. It also resolves extensionless relative imports and directory indexes consistently with its browser runner.
+
+This is useful when you want to debug one test file directly without running the complete suite. The standalone `jasmine` CLI remains available for single-spec runs with `--spec`.
 
 ## CLI Reference
 
