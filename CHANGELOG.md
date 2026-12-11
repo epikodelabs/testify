@@ -8,6 +8,7 @@
 - The live result table updates its progress footer and appends completed suite rows as a single frame, so the footer and the divider below it stay aligned even when the first suite completes.
 - Aborting a run stops the isolated Node test process, and cleanup or abort no longer throws when a partially initialized runner has no live reporter or Node test runner attached.
 - Static file serving validates every resolved path against its allowed root, and terminal text scanning uses linear patterns that cannot be driven into polynomial backtracking by adversarial output. The CI workflows now grant the `GITHUB_TOKEN` read-only access.
+- `testify init` works again: Commander 14 no longer rejects the `init` positional before Testify validates it.
 
 ### Changed
 
