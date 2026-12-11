@@ -107,6 +107,7 @@ export class CLIHandler {
       .name('testify')
       .helpOption(false)
       .allowUnknownOption(false)
+      .allowExcessArguments(true)
       .option('-h, --help')
       .option('-v, --version')
       .option('-w, --watch')
