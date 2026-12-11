@@ -1384,29 +1384,22 @@ export class ConsoleReporter {
         ]),
       );
 
-      const total = this.pendingSpecs.length;
       const sortedReasons = [...reasonCounts.entries()].sort(
         (left, right) => right[1] - left[1]
       );
       const shownReasons = sortedReasons.slice(0, 5);
       const hiddenReasonCount = sortedReasons.length - shownReasons.length;
       const lines = [
-        this.colored(
-          'yellow',
-          `[WARN] ${total} spec${total === 1 ? '' : 's'} skipped`,
-        ),
-        ...shownReasons.map(([reason, count]) =>
-          this.colored('dim', `  ${count} × ${reason}`)
-        ),
+        ...shownReasons.map(([reason, count]) => `${count} × ${reason}`),
         ...(hiddenReasonCount > 0
           ? [
               this.colored(
                 'dim',
-                `  … ${hiddenReasonCount} more reason${hiddenReasonCount === 1 ? '' : 's'}`
+                `… ${hiddenReasonCount} more reason${hiddenReasonCount === 1 ? '' : 's'}`
               ),
             ]
           : []),
-        this.colored('dim', `  Details: ${logPath}`),
+        this.colored('dim', `Details: ${logPath}`),
       ];
       if (this.appendResultSection('SKIPPED SPECS', lines, 'yellow')) return;
       this.print(lines.join('\n') + '\n');
