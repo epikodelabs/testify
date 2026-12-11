@@ -18,6 +18,10 @@ import {
 } from './ink-output';
 import { getTestifyVersion } from './testify-version';
 import { renderTerminalProgressBar } from './terminal-progress-bar';
+import {
+  appendPreparationDetails,
+  getPreparationLogDisplayPath,
+} from './preparation-log';
 
 export interface EnvironmentInfo {
   node: string;
@@ -1359,6 +1363,54 @@ export class ConsoleReporter {
   }
 
   private printSkippedSpecDetails() {
+    const logPath = getPreparationLogDisplayPath();
+
+    if (logPath) {
+      const reasonCounts = new Map<string, number>();
+      for (const spec of this.pendingSpecs) {
+        const reason =
+          this.pendingReasonText(spec)
+            .split(/\r?\n/)[0]
+            .trim() || 'No reason given';
+        reasonCounts.set(reason, (reasonCounts.get(reason) ?? 0) + 1);
+      }
+
+      appendPreparationDetails(
+        'SKIPPED SPECS',
+        this.pendingSpecs.flatMap((spec, index) => [
+          `${index + 1}. ${spec.fullName}`,
+          `   ${this.pendingReasonText(spec).replace(/\r\n?|\n/g, '\n   ')}`,
+        ]),
+      );
+
+      const total = this.pendingSpecs.length;
+      const sortedReasons = [...reasonCounts.entries()].sort(
+        (left, right) => right[1] - left[1]
+      );
+      const shownReasons = sortedReasons.slice(0, 5);
+      const hiddenReasonCount = sortedReasons.length - shownReasons.length;
+      const lines = [
+        this.colored(
+          'yellow',
+          `[WARN] ${total} spec${total === 1 ? '' : 's'} skipped`,
+        ),
+        ...shownReasons.map(([reason, count]) =>
+          this.colored('dim', `  ${count} × ${reason}`)
+        ),
+        ...(hiddenReasonCount > 0
+          ? [
+              this.colored(
+                'dim',
+                `  … ${hiddenReasonCount} more reason${hiddenReasonCount === 1 ? '' : 's'}`
+              ),
+            ]
+          : []),
+        this.colored('dim', `  Details: ${logPath}`),
+      ];
+      this.print(lines.join('\n') + '\n');
+      return;
+    }
+
     const indent = ' '.repeat(PANEL_CONTINUATION_INDENT);
     const lines = this.pendingSpecs.flatMap((spec, index) => [
       this.colored('brightYellow', `${SYMBOLS.skip} ${index + 1}. ${spec.fullName}`),

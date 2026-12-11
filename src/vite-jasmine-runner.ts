@@ -24,6 +24,7 @@ import { ExitCodeError, EXIT_CODES } from './exit-codes';
 import { getExecutionExitCode } from './cli-result-adapter';
 import { resolveSpecFiles } from './spec-file-selection';
 import { installConsoleCapture } from './console-capture';
+import { configurePreparationLog } from './preparation-log';
 
 const { build: viteBuild } = await import('vite');
 
@@ -112,6 +113,9 @@ export class ViteJasmineRunner extends EventEmitter {
   }
 
   private beginPreparation(): void {
+    configurePreparationLog(
+      path.resolve(this.config.outDir, '..', 'testify.log'),
+    );
     logger.preparationStart(
       this.config.headless ? RunnerMessages.startingHeadless() : RunnerMessages.startingServer(),
     );
@@ -474,6 +478,7 @@ export class ViteJasmineRunner extends EventEmitter {
 
   async cleanup(): Promise<void> {
     this.cleanupPromise ??= (async () => {
+      configurePreparationLog(null);
       this.consoleReporter?.closeLiveResults();
       // A failed close must not prevent the other resources from closing.
       const results = await Promise.allSettled([
