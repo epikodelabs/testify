@@ -1,4 +1,4 @@
-import { getMaxWidth, supportsColor } from './ansi-constants';
+import { ANSI_FULL_REGEX, getMaxWidth, supportsColor } from './ansi-constants';
 import { LOG_MESSAGES, LogMessageTemplate } from './messages';
 import { replacePlaceholders } from './symbols';
 import { sanitizeTerminalText } from './utils';
@@ -519,15 +519,13 @@ export class Logger {
 
   normalize(text: string): string {
     return text
-      .replace(/\s*\r?\n\s*/g, '')
+      .replace(/[^\S\r\n]*\r?\n[^\S\r\n]*/g, '')
       .replace(/[\uFEFF\xA0\t]/g, ' ')
       .replace(/\s{2,}/g, ' ')
       .trim();
   }
 
   visibleWidth(str: string): number {
-    const ANSI_FULL_REGEX =
-      /\x1B(?:[@-Z\-_]|\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1B\\))/g;
     return [...str.replace(ANSI_FULL_REGEX, '')].length;
   }
 
@@ -955,7 +953,10 @@ export class Logger {
     const failed = this.preparationHasErrors();
     const context = rich
       ? this.preparationContext
-      : this.preparationContext.replace(/\s*·\s*/g, ' - ');
+      : this.preparationContext
+          .split('·')
+          .map(part => part.trim())
+          .join(' - ');
     const heading = failed ? 'PREPARATION FAILED' : 'PREPARING TEST ENVIRONMENT';
     const tone = failed ? 'red' : 'magenta';
     const title = context

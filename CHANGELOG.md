@@ -7,6 +7,7 @@
 - Node-mode runs buffer spec console output while the live result table is on screen and flush it after the table closes. Interleaved writes used to desynchronize the reporter's cursor-tracked redraw, stacking duplicate progress and suite rows.
 - The live result table updates its progress footer and appends completed suite rows as a single frame, so the footer and the divider below it stay aligned even when the first suite completes.
 - Aborting a run stops the isolated Node test process, and cleanup or abort no longer throws when a partially initialized runner has no live reporter or Node test runner attached.
+- Static file serving validates every resolved path against its allowed root, and terminal text scanning uses linear patterns that cannot be driven into polynomial backtracking by adversarial output. The CI workflows now grant the `GITHUB_TOKEN` read-only access.
 
 ### Changed
 
