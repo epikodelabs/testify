@@ -6,7 +6,7 @@ import { logger } from './logger';
 import { EXIT_CODES } from './exit-codes';
 import { norm } from './utils';
 
-export const vscodeLaunchConfigName = 'Debug current spec (jasmine)';
+export const vscodeLaunchConfigName = 'Debug current spec (testify)';
 
 function getRuntimeEnv(): NodeJS.ProcessEnv {
   const runtimeProcess = (globalThis as any).process as NodeJS.Process | undefined;
@@ -30,8 +30,8 @@ function getDefaultVsCodeLaunchConfiguration(): Record<string, unknown> {
     name: vscodeLaunchConfigName,
     runtimeExecutable: 'node',
     runtimeArgs: ['--enable-source-maps'],
-    program: '${workspaceFolder}/node_modules/@epikodelabs/testify/bin/jasmine',
-    args: ['--spec', '${file}'],
+    program: '${workspaceFolder}/node_modules/@epikodelabs/testify/bin/testify',
+    args: ['--browser', 'node', '--file', '${file}'],
     cwd: '${workspaceFolder}',
     console: 'integratedTerminal',
     skipFiles: ['<node_internals>/**'],
@@ -74,14 +74,19 @@ function writeVsCodeLaunchConfig(cwd: string): void {
   if (!parsed || typeof parsed !== 'object') parsed = {};
   if (!Array.isArray(parsed.configurations)) parsed.configurations = [];
 
-  const programSuffix = '/bin/jasmine';
   const existingIndex = parsed.configurations.findIndex((c: any) => {
     if (!c || typeof c !== 'object') return false;
     if (c.name === vscodeLaunchConfigName) return true;
 
     const program = typeof c.program === 'string' ? c.program.replace(/\\/g, '/') : '';
     const args = Array.isArray(c.args) ? c.args : [];
-    return program.endsWith(programSuffix) && args.includes('--spec');
+    // Migrate both the legacy jasmine single-spec entry and earlier
+    // testify-style entries in place.
+    const legacyJasmine =
+      program.endsWith('/bin/jasmine') && args.includes('--spec');
+    const testifyEntry =
+      program.endsWith('/bin/testify') && args.includes('--file');
+    return legacyJasmine || testifyEntry;
   });
 
   parsed.version ??= '0.2.0';
@@ -101,10 +106,11 @@ function writeVsCodeLaunchConfig(cwd: string): void {
 
 /**
  * Creates or updates `.vscode/launch.json` with the current single-spec
- * debug configuration. Existing jasmine-style entries are replaced in place
- * (including legacy ones that still carry the removed esm-loader), and
- * unrelated configurations are preserved. Shared by `testify init` and
- * `jasmine init`.
+ * debug configuration, which runs the current file through the Testify CLI in
+ * Node mode. Existing jasmine-style entries (including legacy ones that still
+ * carry the removed esm-loader) and earlier testify-style entries are replaced
+ * in place, and unrelated configurations are preserved. Shared by `testify
+ * init` and `jasmine init`.
  */
 export function configureVsCodeLaunchConfig(cwd: string): void {
   writeVsCodeLaunchConfig(cwd);
