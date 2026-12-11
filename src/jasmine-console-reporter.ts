@@ -6,7 +6,6 @@ export interface ConsoleReporterOptions {
   showColors?: boolean;
   stackFilter?: (stack: string) => string;
   randomSeedReproductionCmd?: (seed: number | string) => string;
-  alwaysListPendingSpecs?: boolean;
 }
 
 type FailureResult = {
@@ -37,7 +36,6 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
     stack?: string;
     globalErrorType?: string;
   }> = [];
-  private alwaysListPendingSpecs = true;
 
   private get separator(): string {
     return isAnsiMode() || !process.stdout.isTTY ? '*' : '•';
@@ -156,10 +154,6 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
     if (options.randomSeedReproductionCmd) {
       this.randomSeedReproductionCmd = options.randomSeedReproductionCmd;
     }
-
-    if (options.alwaysListPendingSpecs !== undefined) {
-      this.alwaysListPendingSpecs = options.alwaysListPendingSpecs;
-    }
   }
 
   jasmineStarted(options: jasmine.JasmineStartedInfo) {
@@ -207,15 +201,6 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
         fullName: 'top suite',
         failedExpectations: result.failedExpectations,
       });
-    }
-
-    if (this.alwaysListPendingSpecs || result.overallStatus === 'passed') {
-      if (this.pendingSpecs.length > 0) {
-        this.print('Skipped:');
-      }
-      for (let i = 0; i < this.pendingSpecs.length; i++) {
-        this.pendingSpecDetails(this.pendingSpecs[i], i + 1);
-      }
     }
 
     if (this.useRichUi()) {
@@ -449,32 +434,6 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
       this.print(this.colored('red', this.indent('Spec has no expectations', 4)));
     }
 
-    this.printNewline();
-  }
-
-  private pendingSpecDetails(result: jasmine.SpecResult, pendingSpecNumber: number) {
-    if (this.useRichUi()) {
-      this.flush(true);
-      const reason = result.pendingReason || 'No reason given';
-      this.print(renderTerminalPanel(
-        `◌ Skipped ${this.separator} ${pendingSpecNumber}`,
-        [result.fullName, renderTerminalText(reason, { dimColor: true })],
-        'yellow',
-      ) + '\n');
-      this.flush(true);
-      return;
-    }
-
-    this.printNewline();
-    this.printNewline();
-    this.print(pendingSpecNumber + ') ');
-    this.print(result.fullName);
-    this.printNewline();
-    let pendingReason = 'No reason given';
-    if (result.pendingReason && result.pendingReason !== '') {
-      pendingReason = result.pendingReason;
-    }
-    this.print(this.indent(this.colored('yellow', pendingReason), 2));
     this.printNewline();
   }
 

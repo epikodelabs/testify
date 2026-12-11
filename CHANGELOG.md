@@ -14,6 +14,7 @@
 
 - Node-mode executions run in an isolated child process so the CLI owns the terminal. The preparation messages now say "Node test runner" instead of "in-process test runner".
 - Interrupted and incomplete run statuses print as plain status lines instead of full-width panels.
+- The standalone `jasmine` reporter no longer lists every skipped spec; the run summary still reports the skipped count.
 - Preparation warning details and skipped-spec lists are written to `testify.log` next to the build output. The terminal shows a deciphered headline for preparation warnings and a per-reason summary for skipped specs.
 - VS Code single-spec debugging from `testify init` now runs the current file through the Testify CLI (`--browser node --file`) and migrates existing jasmine-style launch entries. `jasmine init` keeps configuring its own jasmine-based entry.
 - Updated the runtime and build dependencies to patched releases, and replaced the `copyfiles` and unused `rollup-plugin-copy` tooling with the existing packaging script.
