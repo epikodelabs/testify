@@ -700,6 +700,10 @@ export class ConsoleReporter {
     const actualFailedSpecs = this.failedSpecs.filter(s => s.status === 'failed' || s.overallStatus === 'failed');
     const actualPendingSpecs = this.pendingSpecs.filter(s => s.status === 'pending' || s.overallStatus === 'pending');
 
+    // Keep skipped specs ahead of failure details in the result table.
+    this.pendingSpecs = actualPendingSpecs;
+    if (this.pendingSpecs.length > 0) this.printSkippedSpecDetails();
+
     this.failedSpecs = actualFailedSpecs;
     if (this.failedSpecs.length > 0) this.printFailures();
 
@@ -710,9 +714,6 @@ export class ConsoleReporter {
     if (this.globalFailures.length > 0) {
       this.printGlobalFailures();
     }
-
-    this.pendingSpecs = actualPendingSpecs;
-    if (this.pendingSpecs.length > 0) this.printSkippedSpecDetails();
 
     this.calculateSuiteStatuses(this.rootSuite);
     const attentionLines = this.getAttentionLines();
@@ -1407,6 +1408,7 @@ export class ConsoleReporter {
           : []),
         this.colored('dim', `  Details: ${logPath}`),
       ];
+      if (this.appendResultSection('SKIPPED SPECS', lines, 'yellow')) return;
       this.print(lines.join('\n') + '\n');
       return;
     }
