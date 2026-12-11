@@ -474,7 +474,7 @@ export class ViteJasmineRunner extends EventEmitter {
 
   async cleanup(): Promise<void> {
     this.cleanupPromise ??= (async () => {
-      this.consoleReporter.closeLiveResults();
+      this.consoleReporter?.closeLiveResults();
       // A failed close must not prevent the other resources from closing.
       const results = await Promise.allSettled([
         this.webSocketManager ? undefined : this.hmrManager?.stop(),
@@ -493,7 +493,7 @@ export class ViteJasmineRunner extends EventEmitter {
   abort(message?: string): number {
     this.aborting = true;
     this.abortExitCode = message === 'SIGTERM' ? EXIT_CODES.SIGTERM : EXIT_CODES.SIGINT;
-    void this.nodeTestRunner.stop();
+    this.nodeTestRunner?.stop();
     this.browserManager.abort((message ?? 'SIGINT') as NodeJS.Signals);
     const exitCode = this.consoleReporter.hasCompletedRun()
       ? (message === 'SIGTERM' ? EXIT_CODES.SIGTERM : EXIT_CODES.SIGINT)
