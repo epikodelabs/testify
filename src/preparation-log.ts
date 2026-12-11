@@ -3,7 +3,6 @@ import path from 'node:path';
 import { norm } from './utils';
 
 let logFilePath: string | null = null;
-let warningCount = 0;
 
 const LOG_HEADER = '# Testify log\n\n';
 
@@ -12,8 +11,6 @@ const LOG_HEADER = '# Testify log\n\n';
  * the log so later runs and callers fall back to terminal output.
  */
 export function configurePreparationLog(filePath: string | null): void {
-  warningCount = 0;
-
   if (!filePath) {
     logFilePath = null;
     return;
@@ -39,15 +36,9 @@ export function getPreparationLogDisplayPath(): string | null {
   return norm(path.relative(process.cwd(), logFilePath)) || logFilePath;
 }
 
-export function getPreparationWarningCount(): number {
-  return warningCount;
-}
-
 /** Record a full preparation warning; only the headline is shown in-terminal. */
 export function appendPreparationWarning(message: string, hint?: string): void {
   if (!logFilePath) return;
-
-  warningCount += 1;
   appendSection('WARNING', hint ? `${message}\nHint: ${hint}` : message);
 }
 
