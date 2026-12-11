@@ -4,8 +4,6 @@ import { replacePlaceholders } from './symbols';
 import { sanitizeTerminalText } from './utils';
 import {
   appendPreparationWarning,
-  getPreparationLogDisplayPath,
-  getPreparationWarningCount,
   hasPreparationLog,
 } from './preparation-log';
 import { errorHint } from './preparation-error-insights';
@@ -420,17 +418,6 @@ export class Logger {
         this.printRaw(panel);
       }
     }
-    const warningCount = getPreparationWarningCount();
-    const logPath = getPreparationLogDisplayPath();
-    if (this.outputEnabled && warningCount > 0 && logPath) {
-      const message = `${warningCount} preparation warning${warningCount === 1 ? '' : 's'} written to ${logPath}`;
-      const line = supportsColor()
-        ? renderTerminalText(`[WARN] ${message}`, { color: 'yellow' })
-        : `[WARN] ${message}`;
-      process.stdout.write(line + '\n');
-      this.addLine(line);
-    }
-
     this.preparationLines = null;
     this.preparationItems = null;
     this.preparationDiagnostics = null;
