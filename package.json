@@ -57,7 +57,7 @@
     "commander": "^14.0.3",
     "esbuild": "^0.28.1",
     "glob": "^14.0.6",
-    "ink": "^7.1.1",
+    "ink": "^8.0.0",
     "istanbul-lib-coverage": "^3.2.2",
     "istanbul-lib-instrument": "^6.0.3",
     "istanbul-lib-report": "^3.0.1",
