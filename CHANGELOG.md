@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.62 - 2026-12-11
+
+### Fixed
+
+- Node-mode runs buffer spec console output while the live result table is on screen and flush it after the table closes. Interleaved writes used to desynchronize the reporter's cursor-tracked redraw, stacking duplicate progress and suite rows.
+- The live result table updates its progress footer and appends completed suite rows as a single frame, so the footer and the divider below it stay aligned even when the first suite completes.
+- Aborting a run stops the isolated Node test process, and cleanup or abort no longer throws when a partially initialized runner has no live reporter or Node test runner attached.
+
+### Changed
+
+- Node-mode executions run in an isolated child process so the CLI owns the terminal. The preparation messages now say "Node test runner" instead of "in-process test runner".
+
 ## 1.0.61 - 2026-11-22
 
 ### Fixed
