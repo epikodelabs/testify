@@ -94,8 +94,6 @@ const distPackage = {
     mainPackage.dependencies ?? {},
   peerDependencies:
     mainPackage.peerDependencies ?? {},
-  overrides:
-    mainPackage.overrides ?? {},
   publishConfig:
     mainPackage.publishConfig,
   testifySetup: {
@@ -132,3 +130,16 @@ copyFile(
     'assets/favicon.ico',
   ),
 );
+
+for (const file of ['README.md', 'CHANGELOG.md', 'LICENSE']) {
+  copyFile(
+    path.join(
+      buildDirectory,
+      file,
+    ),
+    path.join(
+      distRoot,
+      file,
+    ),
+  );
+}
