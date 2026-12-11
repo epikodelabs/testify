@@ -1,7 +1,11 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { configureVsCodeLaunchConfig, vscodeLaunchConfigName } from './vscode-launch-config';
+import {
+  configureVsCodeLaunchConfig,
+  jasmineVsCodeLaunchConfigName,
+  vscodeLaunchConfigName,
+} from './vscode-launch-config';
 
 describe('configureVsCodeLaunchConfig', () => {
   let root: string;
@@ -41,6 +45,41 @@ describe('configureVsCodeLaunchConfig', () => {
     expect(config.program).toBe('${workspaceFolder}/node_modules/@epikodelabs/testify/bin/testify');
     expect(config.args).toEqual(['--browser', 'node', '--file', '${file}']);
     expect(JSON.stringify(config.runtimeArgs)).not.toContain('esm-loader');
+  });
+
+  it('keeps the jasmine CLI on its own debug configuration', () => {
+    configureVsCodeLaunchConfig(root, 'jasmine');
+
+    const launch = readLaunch();
+    expect(launch.configurations).toHaveSize(1);
+
+    const config = launch.configurations[0];
+    expect(config.name).toBe(jasmineVsCodeLaunchConfigName);
+    expect(config.program).toBe('${workspaceFolder}/node_modules/@epikodelabs/testify/bin/jasmine');
+    expect(config.args).toEqual(['--spec', '${file}']);
+  });
+
+  it('adds a jasmine entry without rewriting an existing testify entry', () => {
+    fs.mkdirSync(path.dirname(launchPath()), { recursive: true });
+    fs.writeFileSync(launchPath(), `${JSON.stringify({
+      version: '0.2.0',
+      configurations: [
+        {
+          type: 'node',
+          request: 'launch',
+          name: vscodeLaunchConfigName,
+          program: '${workspaceFolder}/node_modules/@epikodelabs/testify/bin/testify',
+          args: ['--browser', 'node', '--file', '${file}'],
+        },
+      ],
+    }, null, 2)}\n`);
+
+    configureVsCodeLaunchConfig(root, 'jasmine');
+
+    const launch = readLaunch();
+    expect(launch.configurations).toHaveSize(2);
+    expect(launch.configurations[0].name).toBe(jasmineVsCodeLaunchConfigName);
+    expect(launch.configurations[1].name).toBe(vscodeLaunchConfigName);
   });
 
   it('replaces a legacy entry that still registers the removed esm-loader', () => {

@@ -11,7 +11,10 @@ import { initializeNodeJasmineEnvironment } from './jasmine-node-runtime';
 import { norm } from './utils';
 import { EXIT_CODES } from './exit-codes';
 import { ProjectSetup } from './project-setup';
-import { configureVsCodeLaunchConfig, vscodeLaunchConfigName } from './vscode-launch-config';
+import {
+  configureVsCodeLaunchConfig,
+  jasmineVsCodeLaunchConfigName,
+} from './vscode-launch-config';
 
 const packageRequire = createRequire(import.meta.url);
 
@@ -51,7 +54,7 @@ function printHelp(): void {
   logger.println('TypeScript specs are loaded through tsx using the nearest tsconfig.json.');
   logger.println('');
   logger.println('VS Code debug config name:');
-  logger.println(`  ${vscodeLaunchConfigName}`);
+  logger.println(`  ${jasmineVsCodeLaunchConfigName}`);
 }
 
 function parseArgs(argv: string[]): RunnerArgs | undefined {
@@ -246,8 +249,8 @@ async function main() {
   }
 
   if (args.initLaunchConfig) {
-    ProjectSetup.configure(process.cwd());
-    configureVsCodeLaunchConfig(process.cwd());
+    ProjectSetup.configure(process.cwd(), 'jasmine');
+    configureVsCodeLaunchConfig(process.cwd(), 'jasmine');
 
     return;
   }
