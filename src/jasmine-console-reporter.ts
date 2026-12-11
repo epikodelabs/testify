@@ -1,5 +1,14 @@
-import { renderTerminalPanel, renderTerminalText } from './ink-output';
+import {
+  renderTerminalPanel,
+  renderTerminalText,
+  startLiveTerminalView,
+  type LiveTerminalView,
+} from './ink-output';
 import { isAnsiMode, supportsColor } from './ansi-constants';
+import {
+  installConsoleCapture,
+  type ConsoleCapture,
+} from './console-capture';
 
 export interface ConsoleReporterOptions {
   print?: (message: string) => void;
@@ -42,7 +51,10 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
   }
   private failedSuites: jasmine.SuiteResult[] = [];
   private stackFilter: (stack: string) => string = (stack) => stack;
-  private slowSpecs: Array<{ fullName: string; duration: number }> = [];
+  private liveView: LiveTerminalView | null = null;
+  private consoleCapture: ConsoleCapture | null = null;
+  private runStartedAt = 0;
+  private usesDefaultOutput = true;
 
   randomSeedReproductionCmd(seed: number | string) {
     return 'jasmine --random=true --seed=' + seed;
@@ -145,6 +157,7 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
   setOptions(options: ConsoleReporterOptions) {
     if (options.print) {
       this.output = options.print;
+      this.usesDefaultOutput = false;
     }
 
     this.showColors = options.showColors ?? this.showColors;
@@ -164,7 +177,18 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
     this.failedSpecs = [];
     this.pendingSpecs = [];
     this.failedSuites = [];
-    this.slowSpecs = [];
+    this.runStartedAt = Date.now();
+    this.liveView = null;
+    this.consoleCapture?.restore();
+    this.consoleCapture = null;
+    if (this.useRichUi()) {
+      if (this.useLiveView()) {
+        // Spec console writes would land inside the cursor-managed frame.
+        this.consoleCapture = installConsoleCapture();
+        this.liveView = startLiveTerminalView(this.renderRunSummary(0));
+      }
+      return;
+    }
     if (options?.order?.random) {
       this.print('Randomized with seed ' + options.order.seed);
       this.printNewline();
@@ -182,9 +206,19 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
       this.failureCount += result.failedExpectations.length;
     }
 
-    this.flush(true);
-    this.printNewline();
-    this.printNewline();
+    let summaryShown = false;
+    if (this.liveView) {
+      const view = this.liveView;
+      this.liveView = null;
+      summaryShown = view.update(this.renderRunSummary(result.totalTime / 1000));
+      view.stop(summaryShown);
+      this.printNewline();
+    } else {
+      this.flush(true);
+      this.printNewline();
+      this.printNewline();
+    }
+    this.flushCapturedConsole();
     if (this.failedSpecs.length > 0 && !this.useRichUi()) {
       this.print('Failures:');
     }
@@ -204,7 +238,7 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
     }
 
     if (this.useRichUi()) {
-      this.printRichSummary(result);
+      if (!summaryShown) this.printRichSummary(result);
       this.flush(true);
       return;
     }
@@ -265,21 +299,19 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
   specDone(result: jasmine.SpecResult) {
     this.specCount++;
 
-    if (typeof result.duration === 'number' && result.duration >= 500) {
-      this.slowSpecs.push({ fullName: result.fullName, duration: result.duration });
-    }
-
     if (result.status == 'pending') {
       this.pendingSpecs.push(result);
       this.executableSpecCount++;
-      this.print(this.colored('yellow', '*'));
+      if (!this.useRichUi()) this.print(this.colored('yellow', '*'));
+      this.refreshLiveView();
       return;
     }
 
     if (result.status == 'passed') {
       this.executableSpecCount++;
       this.passedSpecCount++;
-      this.print(this.colored('green', '.'));
+      if (!this.useRichUi()) this.print(this.colored('green', '.'));
+      this.refreshLiveView();
       return;
     }
 
@@ -287,7 +319,8 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
       this.failureCount++;
       this.failedSpecs.push(result);
       this.executableSpecCount++;
-      this.print(this.colored('red', 'F'));
+      if (!this.useRichUi()) this.print(this.colored('red', 'F'));
+      this.refreshLiveView();
     }
   }
 
@@ -295,6 +328,7 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
     if (result.failedExpectations && result.failedExpectations.length > 0) {
       this.failureCount++;
       this.failedSuites.push(result);
+      this.refreshLiveView();
     }
   }
 
@@ -328,6 +362,44 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
 
   private useRichUi(): boolean {
     return this.showColors && supportsColor();
+  }
+
+  private useLiveView(): boolean {
+    return (
+      this.useRichUi() &&
+      this.usesDefaultOutput &&
+      process.stdout.isTTY === true
+    );
+  }
+
+  private refreshLiveView(): void {
+    if (!this.liveView) return;
+    const seconds = (Date.now() - this.runStartedAt) / 1000;
+    if (!this.liveView.update(this.renderRunSummary(seconds))) {
+      this.liveView = null;
+    }
+  }
+
+  private flushCapturedConsole(): void {
+    const capture = this.consoleCapture;
+    this.consoleCapture = null;
+    if (!capture) return;
+    capture.restore();
+    const lines = capture.flush();
+    if (lines.length === 0) return;
+    this.flush(true);
+    this.print(lines.join('\n') + '\n');
+    this.flush(true);
+  }
+
+  private renderRunSummary(seconds: number): string {
+    const counters = `${this.colored('green', `✓ ${this.passedSpecCount} passed`)}  ${this.colored('red', `✕ ${this.failureCount} failed`)}  ${this.colored('yellow', `◌ ${this.pendingSpecs.length} skipped`)}`;
+    return renderTerminalPanel(
+      `TEST RUN ${this.separator} ${seconds.toFixed(3)}s`,
+      [counters],
+      this.failureCount > 0 ? 'red' : 'green',
+      this.showColors,
+    );
   }
 
   private colored(color: 'green' | 'red' | 'yellow', str: string) {
@@ -438,21 +510,7 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
   }
 
   private printRichSummary(result: jasmine.JasmineDoneInfo): void {
-    const seconds = result.totalTime / 1000;
-    const lines = [
-      `${this.colored('green', `✓ ${this.passedSpecCount} passed`)}  ${this.colored('red', `✕ ${this.failureCount} failed`)}  ${this.colored('yellow', `◌ ${this.pendingSpecs.length} skipped`)}`,
-    ];
-
-    const slowest = [...this.slowSpecs].sort((a, b) => b.duration - a.duration).slice(0, 3);
-    for (const spec of slowest) {
-      lines.push(renderTerminalText(`Slow: ${spec.fullName} (${spec.duration}ms)`, { dimColor: true }));
-    }
-    if (result.order?.random) {
-      lines.push(renderTerminalText(`Re-run: ${this.randomSeedReproductionCmd(result.order.seed)}`, { dimColor: true }));
-    }
-    if (result.overallStatus === 'incomplete') lines.push(this.colored('yellow', `Incomplete: ${result.incompleteReason}`));
-
-    this.print(renderTerminalPanel(`TEST RUN ${this.separator} ${seconds.toFixed(3)}s`, lines, this.failureCount > 0 ? 'red' : 'green') + '\n');
+    this.print(this.renderRunSummary(result.totalTime / 1000) + '\n');
   }
 }
 

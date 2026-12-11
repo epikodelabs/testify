@@ -3,6 +3,34 @@ import {
 } from './jasmine-console-reporter';
 
 describe('JasmineConsoleReporter global errors', () => {
+  it('draws only the TEST RUN panel with counters in rich mode', () => {
+    const messages: string[] = [];
+    const reporter = new JasmineConsoleReporter();
+    reporter.setOptions({ showColors: false, print: message => messages.push(message) });
+    spyOn<any>(reporter, 'useRichUi').and.returnValue(true);
+
+    const order = { random: false } as jasmine.Order;
+    reporter.jasmineStarted({ totalSpecsDefined: 2, order });
+    reporter.specDone({ status: 'passed' } as jasmine.SpecResult);
+    reporter.specDone({ status: 'pending' } as jasmine.SpecResult);
+    reporter.jasmineDone({
+      overallStatus: 'passed',
+      totalTime: 0.5,
+      failedExpectations: [],
+      incompleteReason: '',
+      deprecationWarnings: [],
+      order,
+    });
+
+    const output = messages.join('');
+    expect(output).toContain('TEST RUN');
+    expect(output).toContain('1 passed');
+    expect(output).toContain('0 failed');
+    expect(output).toContain('1 skipped');
+    expect(output).not.toContain('Started');
+    expect(output).not.toContain('Finished in');
+  });
+
   it('keeps passing specs in the rich summary when a suite fails', () => {
     const messages: string[] = [];
     const reporter = new JasmineConsoleReporter();
