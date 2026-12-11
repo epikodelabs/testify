@@ -791,7 +791,7 @@ export class ConsoleReporter {
       this.failedSpecs = [];
     }
 
-    this.printBox(ReporterMessages.testsInterrupted(), 'yellow');
+    this.print(`${this.colored('yellow', replacePlaceholders(ReporterMessages.testsInterrupted()))}\n`);
     this.removeInterruptHandler();
 
     return message === 'SIGTERM' ? EXIT_CODES.SIGTERM : EXIT_CODES.SIGINT;
@@ -1431,7 +1431,10 @@ export class ConsoleReporter {
 
   private printFinalStatus(jasmineOverallStatus?: string) {
     if (this.computeOverallStatus(jasmineOverallStatus) !== 'incomplete') return;
-    this.printBox(ReporterMessages.testsIncomplete(), 'yellow', this.finalStatusRecapLines());
+    this.print(`${this.colored('yellow', replacePlaceholders(ReporterMessages.testsIncomplete()))}\n`);
+    for (const line of this.finalStatusRecapLines()) {
+      this.print(`${line}\n`);
+    }
   }
 
   /** Counts + duration recap printed inside the final status box. */
@@ -1506,15 +1509,6 @@ export class ConsoleReporter {
     }
   }
 
-  private printBox(text: string, color: string, detailLines: string[] = []) {
-    this.print(renderTerminalPanel(
-      replacePlaceholders(text),
-      detailLines,
-      color,
-      this.showColors,
-    ) + '\n');
-  }
-
   private printSummary(totalTime: number) {
     // Count specs by their actual status
     let passed = 0;
@@ -1569,7 +1563,7 @@ export class ConsoleReporter {
     const globalErrorCount = this.globalFailures.length;
     const executed = passed + failed + pending;
     const duration = `${totalTime.toFixed(3)}s`;
-    // The final status box prints right after this and reuses the counts.
+    // The final status line prints right after this and reuses the counts.
     this.summaryStats = { passed, failed, pending, totalTime };
 
 
