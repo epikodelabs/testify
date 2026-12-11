@@ -337,9 +337,35 @@ export class FileDiscoveryService {
       FileDiscoveryMessages.browserCompatibilityExcluded(
         droppedSpecFiles.length,
         droppedSrcFiles.length,
+        this.summarizeBrowserExclusions(entries),
         entries,
       ),
     );
+  }
+
+  /** Group exclusion chains by their terminal cause for the terminal headline. */
+  private summarizeBrowserExclusions(entries: string[]): string[] {
+    let nodeImports = 0;
+    let nodeGlobals = 0;
+    let incompatible = 0;
+
+    for (const entry of entries) {
+      if (entry.endsWith('(Node global in source)')) {
+        nodeGlobals += 1;
+      } else if (/\(imports "[^"]+"\)$/.test(entry)) {
+        nodeImports += 1;
+      } else {
+        incompatible += 1;
+      }
+    }
+
+    const summary: string[] = [];
+    if (nodeImports > 0) summary.push(`${nodeImports} via Node-only imports`);
+    if (nodeGlobals > 0) summary.push(`${nodeGlobals} via Node-only globals`);
+    if (incompatible > 0) {
+      summary.push(`${incompatible} via browser-incompatible imports`);
+    }
+    return summary;
   }
 
   private async computeBrowserCompatibility(
