@@ -8,8 +8,8 @@ export default defineConfig({
     sourcemap: true,
     lib: {
       entry: {
-        index: resolve(__dirname, 'src/lib.ts'),
-        internals: resolve(__dirname, 'src/internals.ts'),
+        index: resolve(import.meta.dirname, 'src/lib.ts'),
+        internals: resolve(import.meta.dirname, 'src/internals.ts'),
       },
       formats: ['es'],
       fileName: (_format, entryName) => `${entryName}.js`,
