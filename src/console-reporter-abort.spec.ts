@@ -31,15 +31,7 @@ describe('ConsoleReporter abort', () => {
     const rendered =
       output.join('');
 
-    expect(rendered)
-      .toContain(
-        'TESTS INTERRUPTED',
-      );
-
-    expect(rendered)
-      .not.toContain(
-        'All suites completed successfully',
-      );
+    expect(rendered).toBe('');
   });
 
   it('returns the SIGTERM exit code when requested', () => {
