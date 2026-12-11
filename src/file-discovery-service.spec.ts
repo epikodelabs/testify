@@ -513,6 +513,11 @@ describe('FileDiscoveryService', () => {
       );
       expect(warnSpy).toHaveBeenCalledWith(
         jasmine.stringContaining(
+          'via Node-only imports',
+        ),
+      );
+      expect(warnSpy).toHaveBeenCalledWith(
+        jasmine.stringContaining(
           'uses-node.spec.ts',
         ),
       );
