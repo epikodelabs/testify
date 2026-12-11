@@ -34,7 +34,10 @@ const bootstrap = `
       const result = await run(reporter, selector);
       await sendCompletion({ result, coverage: coverage ? globalThis.__coverage__ : undefined });
     } catch (error) {
-      await sendCompletion({ error: error?.stack ?? String(error) });
+      await sendCompletion({
+        error: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack : undefined,
+      });
     }
     await Promise.all([process.stdout, process.stderr].map(stream => new Promise(resolve => stream.write('', resolve))));
     process.once('disconnect', () => process.exit(0));
@@ -46,7 +49,7 @@ const bootstrap = `
 type ChildMessage =
   | { event: typeof reporterEvents[number]; args: unknown[] }
   | { result: ExecutionResult; coverage?: Record<string, unknown> }
-  | { error: string };
+  | { error: string; stack?: string };
 
 /** The CLI owns the terminal. Native writes and inherited subprocess streams stay in these pipes. */
 export class NodeCliExecution {
@@ -78,7 +81,12 @@ export class NodeCliExecution {
       let failure: Error | undefined;
       child.on('message', (message: ChildMessage) => {
         if ('result' in message) completion = message;
-        else if ('error' in message) failure = new Error(message.error);
+        else if ('error' in message) {
+          failure = new Error(message.error);
+          // Adopt the child's stack verbatim: rebuilding it from the stack
+          // string would prefix a second "Error:".
+          if (message.stack !== undefined) failure.stack = message.stack;
+        }
         else {
           const callback = (reporter as Record<string, unknown>)[message.event];
           if (typeof callback === 'function') {
