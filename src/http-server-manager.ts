@@ -326,7 +326,6 @@ export class HttpServerManager {
       }
 
       if (
-        realPath !== realRoot &&
         !realPath.startsWith(
           realRoot + path.sep,
         )
