@@ -439,7 +439,7 @@ describe('live panel layout replay', () => {
       expect(visible[firstSuite + 1]).toContain('Second suite');
       expect(visible[firstSuite + 2]).toMatch(/^╰─{31}╯$/);
       const final = visible.join('\n');
-      expect(final).toContain('TESTS INTERRUPTED');
+      expect(final).not.toContain('TESTS INTERRUPTED');
       expect(final).not.toContain('Waiting for');
       expect(final).not.toContain('PROGRESS');
 

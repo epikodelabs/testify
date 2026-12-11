@@ -248,9 +248,6 @@ export const ReporterMessages = {
   suiteTreeBuilt: (suites: number | undefined, specs: number | undefined) =>
     `%puzzle% Suite tree built (${suites} suites, ${specs} specs).`,
 
-  testsInterrupted: () =>
-    `[STOP] TESTS INTERRUPTED`,
-
   allTestsPassed: () =>
     `[OK] ALL TESTS PASSED`,
 
