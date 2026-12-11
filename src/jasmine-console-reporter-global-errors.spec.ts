@@ -24,6 +24,7 @@ describe('JasmineConsoleReporter global errors', () => {
 
     const output = messages.join('');
     expect(output).toContain('TEST RUN');
+    expect(output).toContain('.*');
     expect(output).toContain('1 passed');
     expect(output).toContain('0 failed');
     expect(output).toContain('1 skipped');

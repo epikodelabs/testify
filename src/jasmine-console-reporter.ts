@@ -1,10 +1,12 @@
 import {
+  panelContentWidth,
   renderTerminalPanel,
   renderTerminalText,
   startLiveTerminalView,
   type LiveTerminalView,
 } from './ink-output';
 import { isAnsiMode, supportsColor } from './ansi-constants';
+import { wrapLine } from './utils';
 import {
   installConsoleCapture,
   type ConsoleCapture,
@@ -53,6 +55,7 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
   private stackFilter: (stack: string) => string = (stack) => stack;
   private liveView: LiveTerminalView | null = null;
   private consoleCapture: ConsoleCapture | null = null;
+  private progressSymbols: string[] = [];
   private runStartedAt = 0;
   private usesDefaultOutput = true;
 
@@ -177,6 +180,7 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
     this.failedSpecs = [];
     this.pendingSpecs = [];
     this.failedSuites = [];
+    this.progressSymbols = [];
     this.runStartedAt = Date.now();
     this.liveView = null;
     this.consoleCapture?.restore();
@@ -302,7 +306,7 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
     if (result.status == 'pending') {
       this.pendingSpecs.push(result);
       this.executableSpecCount++;
-      if (!this.useRichUi()) this.print(this.colored('yellow', '*'));
+      this.recordProgress(this.colored('yellow', '*'));
       this.refreshLiveView();
       return;
     }
@@ -310,7 +314,7 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
     if (result.status == 'passed') {
       this.executableSpecCount++;
       this.passedSpecCount++;
-      if (!this.useRichUi()) this.print(this.colored('green', '.'));
+      this.recordProgress(this.colored('green', '.'));
       this.refreshLiveView();
       return;
     }
@@ -319,7 +323,7 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
       this.failureCount++;
       this.failedSpecs.push(result);
       this.executableSpecCount++;
-      if (!this.useRichUi()) this.print(this.colored('red', 'F'));
+      this.recordProgress(this.colored('red', 'F'));
       this.refreshLiveView();
     }
   }
@@ -372,6 +376,14 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
     );
   }
 
+  private recordProgress(symbol: string): void {
+    if (this.useRichUi()) {
+      this.progressSymbols.push(symbol);
+      return;
+    }
+    this.print(symbol);
+  }
+
   private refreshLiveView(): void {
     if (!this.liveView) return;
     const seconds = (Date.now() - this.runStartedAt) / 1000;
@@ -393,10 +405,14 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
   }
 
   private renderRunSummary(seconds: number): string {
+    const progress = this.progressSymbols.join('');
+    const progressLines = progress.length > 0
+      ? wrapLine(progress, panelContentWidth(), 0, 'char')
+      : [];
     const counters = `${this.colored('green', `✓ ${this.passedSpecCount} passed`)}  ${this.colored('red', `✕ ${this.failureCount} failed`)}  ${this.colored('yellow', `◌ ${this.pendingSpecs.length} skipped`)}`;
     return renderTerminalPanel(
       `TEST RUN ${this.separator} ${seconds.toFixed(3)}s`,
-      [counters],
+      [...progressLines, counters],
       this.failureCount > 0 ? 'red' : 'green',
       this.showColors,
     );
