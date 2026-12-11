@@ -1,9 +1,7 @@
 import { createElement } from 'react';
 import { Box, renderToString, Text } from 'ink';
 import { getMaxWidth, supportsColor } from './ansi-constants';
-import { visibleWidth, wrapLine } from './utils';
-
-const ANSI_ESCAPE = /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1B\\))/g;
+import { ANSI_FULL_REGEX, visibleWidth, wrapLine } from './utils';
 
 /** Marks a panel row that should replace, rather than sit inside, side borders. */
 export const PANEL_RULE = '\uE000';
@@ -103,7 +101,7 @@ export const PANEL_CONTINUATION_INDENT = 2;
  * anything else falls back to a small fixed gutter.
  */
 function rowContinuationIndent(line: string): number {
-  const clean = line.replace(ANSI_ESCAPE, '');
+  const clean = line.replace(ANSI_FULL_REGEX, '');
   const prefix = /^\S+\s{2,}\S{1,12}\s+/.exec(clean);
   if (prefix) return prefix[0].length;
   const errorPrefix = /^ *(?:✕|\[ERROR\]) /.exec(clean);
@@ -154,7 +152,7 @@ function renderPlainPanel(
     border,
     row(title),
     ...wrapPanelRows(lines, innerWidth)
-      .map((line) => (line === PANEL_RULE ? rule : row(line.replace(ANSI_ESCAPE, '')))),
+      .map((line) => (line === PANEL_RULE ? rule : row(line.replace(ANSI_FULL_REGEX, '')))),
     border,
   ].join('\n');
 }

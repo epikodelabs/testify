@@ -76,15 +76,28 @@ export function resolveStaticRequestPath(
           relativePath,
         ),
       }))
-      .find((candidate) =>
-        isPathInside(
-          candidate.rootDir,
-          candidate.resolvedPath,
-        ) &&
-        fs.existsSync(
-          candidate.resolvedPath,
-        ),
-      );
+      .find((candidate) => {
+        const rootDir =
+          path.resolve(
+            candidate.rootDir,
+          );
+        const resolvedPath =
+          path.resolve(
+            candidate.resolvedPath,
+          );
+
+        return (
+          (
+            resolvedPath === rootDir ||
+            resolvedPath.startsWith(
+              rootDir + path.sep,
+            )
+          ) &&
+          fs.existsSync(
+            resolvedPath,
+          )
+        );
+      });
 
     return {
       rootDir:
@@ -110,15 +123,28 @@ export function resolveStaticRequestPath(
             'favicon.ico',
           ),
         }))
-        .find((candidate) =>
-          isPathInside(
-            candidate.rootDir,
-            candidate.resolvedPath,
-          ) &&
-          fs.existsSync(
-            candidate.resolvedPath,
-          ),
-        );
+        .find((candidate) => {
+          const rootDir =
+            path.resolve(
+              candidate.rootDir,
+            );
+          const resolvedPath =
+            path.resolve(
+              candidate.resolvedPath,
+            );
+
+          return (
+            (
+              resolvedPath === rootDir ||
+              resolvedPath.startsWith(
+                rootDir + path.sep,
+              )
+            ) &&
+            fs.existsSync(
+              resolvedPath,
+            )
+          );
+        });
 
     if (faviconCandidate) {
       return {
@@ -147,15 +173,28 @@ export function resolveStaticRequestPath(
             relativePath,
           ),
         }))
-        .find((candidate) =>
-          isPathInside(
-            candidate.rootDir,
-            candidate.resolvedPath,
-          ) &&
-          fs.existsSync(
-            candidate.resolvedPath,
-          ),
-        );
+        .find((candidate) => {
+          const rootDir =
+            path.resolve(
+              candidate.rootDir,
+            );
+          const resolvedPath =
+            path.resolve(
+              candidate.resolvedPath,
+            );
+
+          return (
+            (
+              resolvedPath === rootDir ||
+              resolvedPath.startsWith(
+                rootDir + path.sep,
+              )
+            ) &&
+            fs.existsSync(
+              resolvedPath,
+            )
+          );
+        });
 
     if (assetCandidate) {
       return {
@@ -189,22 +228,6 @@ export function resolveStaticRequestPath(
       ),
     ),
   };
-}
-
-function isPathInside(
-  root: string,
-  candidate: string,
-): boolean {
-  const relative = path.relative(
-    path.resolve(root),
-    path.resolve(candidate),
-  );
-
-  return (
-    relative === '' ||
-    (!relative.startsWith('..') &&
-      !path.isAbsolute(relative))
-  );
 }
 
 export class HttpServerManager {
@@ -263,16 +286,24 @@ export class HttpServerManager {
         },
       );
 
-      if (!isPathInside(rootDir, resolvedPath)) {
+      const normalizedRoot = path.resolve(rootDir);
+      const normalizedPath = path.resolve(resolvedPath);
+
+      if (
+        normalizedPath !== normalizedRoot &&
+        !normalizedPath.startsWith(
+          normalizedRoot + path.sep,
+        )
+      ) {
         res.writeHead(403);
         res.end('Forbidden');
         return;
       }
 
-      const stream = fs.createReadStream(resolvedPath);
+      const stream = fs.createReadStream(normalizedPath);
       stream.on('error', (error: NodeJS.ErrnoException) => {
         if (res.headersSent) {
-          logger.error(HttpServerMessages.staticFileReadFailed(resolvedPath, error));
+          logger.error(HttpServerMessages.staticFileReadFailed(normalizedPath, error));
           res.destroy(error);
           return;
         }
