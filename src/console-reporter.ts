@@ -796,7 +796,6 @@ export class ConsoleReporter {
       this.failedSpecs = [];
     }
 
-    this.print(`${this.colored('yellow', replacePlaceholders(ReporterMessages.testsInterrupted()))}\n`);
     this.removeInterruptHandler();
 
     return message === 'SIGTERM' ? EXIT_CODES.SIGTERM : EXIT_CODES.SIGINT;
