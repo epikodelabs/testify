@@ -12,6 +12,7 @@
 ### Changed
 
 - Node-mode executions run in an isolated child process so the CLI owns the terminal. The preparation messages now say "Node test runner" instead of "in-process test runner".
+- Interrupted and incomplete run statuses print as plain status lines instead of full-width panels.
 - Updated the runtime and build dependencies to patched releases, and replaced the `copyfiles` and unused `rollup-plugin-copy` tooling with the existing packaging script.
 
 ## 1.0.61 - 2026-11-22
