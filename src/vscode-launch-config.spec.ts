@@ -38,8 +38,8 @@ describe('configureVsCodeLaunchConfig', () => {
 
     const config = launch.configurations[0];
     expect(config.name).toBe(vscodeLaunchConfigName);
-    expect(config.program).toBe('${workspaceFolder}/node_modules/@epikodelabs/testify/bin/jasmine');
-    expect(config.args).toEqual(['--spec', '${file}']);
+    expect(config.program).toBe('${workspaceFolder}/node_modules/@epikodelabs/testify/bin/testify');
+    expect(config.args).toEqual(['--browser', 'node', '--file', '${file}']);
     expect(JSON.stringify(config.runtimeArgs)).not.toContain('esm-loader');
   });
 
@@ -74,6 +74,32 @@ describe('configureVsCodeLaunchConfig', () => {
     expect(launch.configurations[0].name).toBe(vscodeLaunchConfigName);
     expect(launch.configurations[0].runtimeArgs).toEqual(['--enable-source-maps']);
     expect(JSON.stringify(launch.configurations[0])).not.toContain('esm-loader');
+  });
+
+  it('replaces an earlier testify-style entry in place', () => {
+    fs.mkdirSync(path.dirname(launchPath()), { recursive: true });
+    fs.writeFileSync(launchPath(), `${JSON.stringify({
+      version: '0.2.0',
+      configurations: [
+        {
+          type: 'node',
+          request: 'launch',
+          name: 'Old testify spec',
+          program: '${workspaceFolder}/node_modules/@epikodelabs/testify/bin/testify',
+          args: ['--browser', 'node', '--file', '${file}'],
+        },
+      ],
+    }, null, 2)}\n`);
+
+    configureVsCodeLaunchConfig(root);
+
+    const launch = readLaunch();
+    expect(launch.configurations).toHaveSize(1);
+    expect(launch.configurations[0].name).toBe(vscodeLaunchConfigName);
+    expect(launch.configurations[0].program)
+      .toBe('${workspaceFolder}/node_modules/@epikodelabs/testify/bin/testify');
+    expect(launch.configurations[0].args)
+      .toEqual(['--browser', 'node', '--file', '${file}']);
   });
 
   it('preserves unrelated configurations when updating', () => {
