@@ -107,8 +107,6 @@ export class CLIHandler {
       .name('testify')
       .helpOption(false)
       .allowUnknownOption(false)
-      // Positionals are validated below: only a single `init` is accepted.
-      // Commander 14 rejects excess arguments before that validation runs.
       .allowExcessArguments(true)
       .option('-h, --help')
       .option('-v, --version')
