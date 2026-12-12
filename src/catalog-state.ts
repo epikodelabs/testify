@@ -177,7 +177,7 @@ function collectCatalogFiles(
           !!file,
       ),
     ),
-  ].sort();
+  ].sort((a, b) => a.localeCompare(b));
 }
 
 function setDifference(

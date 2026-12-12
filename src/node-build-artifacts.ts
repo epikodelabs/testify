@@ -35,7 +35,7 @@ export function discoverNodeBuildArtifacts(
       (file) =>
         /\.mjs$/i.test(file),
     )
-    .sort();
+    .sort((a, b) => a.localeCompare(b));
 
   return {
     outDir: normalizedOutDir,

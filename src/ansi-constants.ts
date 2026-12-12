@@ -10,8 +10,15 @@ export const MAX_WIDTH = getMaxWidth();
 // ─── ANSI regex ────────────────────────────────────────────
 // The CSI and OSC bodies exclude the characters their terminators start with,
 // so the pattern cannot backtrack over a long run of escape characters.
-export const ANSI_FULL_REGEX =
-  /\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1B]*(?:\x07|\x1B\\)|[@-Z\\^_])/g;
+// Escape and bell are built from character codes because control characters
+// are the point of this expression, not an accident.
+const ESC = String.fromCharCode(0x1b);
+const BEL = String.fromCharCode(0x07);
+
+export const ANSI_FULL_REGEX = new RegExp(
+  `${ESC}(?:\\[[0-?]*[ -/]*[@-~]|\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)|[@-Z\\\\^_])`,
+  'g',
+);
 
 // ─── Emoji support ─────────────────────────────────────────
 let ansiMode = false;
