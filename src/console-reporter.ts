@@ -18,6 +18,10 @@ import {
 } from './ink-output';
 import { getTestifyVersion } from './testify-version';
 import { renderTerminalProgressBar } from './terminal-progress-bar';
+import {
+  appendPreparationDetails,
+  getPreparationLogDisplayPath,
+} from './preparation-log';
 
 export interface EnvironmentInfo {
   node: string;
@@ -696,6 +700,10 @@ export class ConsoleReporter {
     const actualFailedSpecs = this.failedSpecs.filter(s => s.status === 'failed' || s.overallStatus === 'failed');
     const actualPendingSpecs = this.pendingSpecs.filter(s => s.status === 'pending' || s.overallStatus === 'pending');
 
+    // Keep skipped specs ahead of failure details in the result table.
+    this.pendingSpecs = actualPendingSpecs;
+    if (this.pendingSpecs.length > 0) this.printSkippedSpecDetails();
+
     this.failedSpecs = actualFailedSpecs;
     if (this.failedSpecs.length > 0) this.printFailures();
 
@@ -706,9 +714,6 @@ export class ConsoleReporter {
     if (this.globalFailures.length > 0) {
       this.printGlobalFailures();
     }
-
-    this.pendingSpecs = actualPendingSpecs;
-    if (this.pendingSpecs.length > 0) this.printSkippedSpecDetails();
 
     this.calculateSuiteStatuses(this.rootSuite);
     const attentionLines = this.getAttentionLines();
@@ -791,7 +796,6 @@ export class ConsoleReporter {
       this.failedSpecs = [];
     }
 
-    this.printBox(ReporterMessages.testsInterrupted(), 'yellow');
     this.removeInterruptHandler();
 
     return message === 'SIGTERM' ? EXIT_CODES.SIGTERM : EXIT_CODES.SIGINT;
@@ -1359,6 +1363,48 @@ export class ConsoleReporter {
   }
 
   private printSkippedSpecDetails() {
+    const logPath = getPreparationLogDisplayPath();
+
+    if (logPath) {
+      const reasonCounts = new Map<string, number>();
+      for (const spec of this.pendingSpecs) {
+        const reason =
+          this.pendingReasonText(spec)
+            .split(/\r?\n/)[0]
+            .trim() || 'No reason given';
+        reasonCounts.set(reason, (reasonCounts.get(reason) ?? 0) + 1);
+      }
+
+      appendPreparationDetails(
+        'SKIPPED SPECS',
+        this.pendingSpecs.flatMap((spec, index) => [
+          `${index + 1}. ${spec.fullName}`,
+          `   ${this.pendingReasonText(spec).replace(/\r\n?|\n/g, '\n   ')}`,
+        ]),
+      );
+
+      const sortedReasons = [...reasonCounts.entries()].sort(
+        (left, right) => right[1] - left[1]
+      );
+      const shownReasons = sortedReasons.slice(0, 5);
+      const hiddenReasonCount = sortedReasons.length - shownReasons.length;
+      const lines = [
+        ...shownReasons.map(([reason, count]) => `${count} × ${reason}`),
+        ...(hiddenReasonCount > 0
+          ? [
+              this.colored(
+                'dim',
+                `… ${hiddenReasonCount} more reason${hiddenReasonCount === 1 ? '' : 's'}`
+              ),
+            ]
+          : []),
+        this.colored('dim', `Details: ${logPath}`),
+      ];
+      if (this.appendResultSection('SKIPPED SPECS', lines, 'yellow')) return;
+      this.print(lines.join('\n') + '\n');
+      return;
+    }
+
     const indent = ' '.repeat(PANEL_CONTINUATION_INDENT);
     const lines = this.pendingSpecs.flatMap((spec, index) => [
       this.colored('brightYellow', `${SYMBOLS.skip} ${index + 1}. ${spec.fullName}`),
@@ -1431,7 +1477,10 @@ export class ConsoleReporter {
 
   private printFinalStatus(jasmineOverallStatus?: string) {
     if (this.computeOverallStatus(jasmineOverallStatus) !== 'incomplete') return;
-    this.printBox(ReporterMessages.testsIncomplete(), 'yellow', this.finalStatusRecapLines());
+    this.print(`${this.colored('yellow', replacePlaceholders(ReporterMessages.testsIncomplete()))}\n`);
+    for (const line of this.finalStatusRecapLines()) {
+      this.print(`${line}\n`);
+    }
   }
 
   /** Counts + duration recap printed inside the final status box. */
@@ -1506,15 +1555,6 @@ export class ConsoleReporter {
     }
   }
 
-  private printBox(text: string, color: string, detailLines: string[] = []) {
-    this.print(renderTerminalPanel(
-      replacePlaceholders(text),
-      detailLines,
-      color,
-      this.showColors,
-    ) + '\n');
-  }
-
   private printSummary(totalTime: number) {
     // Count specs by their actual status
     let passed = 0;
@@ -1569,7 +1609,7 @@ export class ConsoleReporter {
     const globalErrorCount = this.globalFailures.length;
     const executed = passed + failed + pending;
     const duration = `${totalTime.toFixed(3)}s`;
-    // The final status box prints right after this and reuses the counts.
+    // The final status line prints right after this and reuses the counts.
     this.summaryStats = { passed, failed, pending, totalTime };
 
 

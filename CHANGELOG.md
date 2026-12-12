@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.0.62 - 2026-12-11
+
+### Fixed
+
+- Node-mode spec console output is buffered while the live results table is visible, preventing desynchronized redraws.
+- The live results table keeps its footer and suite rows aligned when the first suite completes.
+- Aborting a run stops the isolated Node process, and cleanup tolerates partially initialized runners.
+- Isolated Node failures preserve the child stack, removing the doubled `Error: Error:` prefix.
+- Static file paths are validated, terminal scanning uses linear patterns, and CI workflows use read-only tokens.
+- `testify init` works with Commander 14's stricter positional parsing.
+
+### Changed
+
+- Node runs use an isolated child process; messages say "Node test runner".
+- Incomplete runs print a plain status line; interrupts print no banner and report through the exit code.
+- The `jasmine` reporter draws only a live TEST RUN panel with dot progress and counters, and omits per-spec skipped entries.
+- Preparation warnings and skipped-spec details go to `testify.log`; terminals show short summaries.
+- `testify init` runs the current file through the Testify CLI in VS Code; `jasmine init` keeps its jasmine entry.
+- Runtime and build dependencies updated; `copyfiles` and unused `rollup-plugin-copy` removed.
+
 ## 1.0.61 - 2026-11-22
 
 ### Fixed

@@ -1,11 +1,12 @@
+import { ANSI_FULL_REGEX } from './ansi-constants';
+
+export { ANSI_FULL_REGEX };
+
 export const norm = (p: string) => p.replace(/\\/g, '/');
 export const capitalize = (p?: string | null): string => {
   if (!p) return '';
   return p.charAt(0).toUpperCase() + p.slice(1);
 };
-
-export const ANSI_FULL_REGEX =
-  /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1B\\))/g;
 
 // Terminals advance two cells for East Asian wide and emoji-presentation code
 // points. Counting them as one underestimates row widths, which wraps panel

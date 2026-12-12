@@ -76,15 +76,32 @@ export function resolveStaticRequestPath(
           relativePath,
         ),
       }))
-      .find((candidate) =>
-        isPathInside(
-          candidate.rootDir,
-          candidate.resolvedPath,
-        ) &&
-        fs.existsSync(
-          candidate.resolvedPath,
-        ),
-      );
+      .find((candidate) => {
+        let realRoot: string;
+        let realPath: string;
+
+        try {
+          realRoot = fs.realpathSync(
+            path.resolve(
+              candidate.rootDir,
+            ),
+          );
+          realPath = fs.realpathSync(
+            path.resolve(
+              candidate.resolvedPath,
+            ),
+          );
+        } catch (error) {
+          return false;
+        }
+
+        return (
+          realPath === realRoot ||
+          realPath.startsWith(
+            realRoot + path.sep,
+          )
+        );
+      });
 
     return {
       rootDir:
@@ -110,15 +127,32 @@ export function resolveStaticRequestPath(
             'favicon.ico',
           ),
         }))
-        .find((candidate) =>
-          isPathInside(
-            candidate.rootDir,
-            candidate.resolvedPath,
-          ) &&
-          fs.existsSync(
-            candidate.resolvedPath,
-          ),
-        );
+        .find((candidate) => {
+          let realRoot: string;
+          let realPath: string;
+
+          try {
+            realRoot = fs.realpathSync(
+              path.resolve(
+                candidate.rootDir,
+              ),
+            );
+            realPath = fs.realpathSync(
+              path.resolve(
+                candidate.resolvedPath,
+              ),
+            );
+          } catch (error) {
+            return false;
+          }
+
+          return (
+            realPath === realRoot ||
+            realPath.startsWith(
+              realRoot + path.sep,
+            )
+          );
+        });
 
     if (faviconCandidate) {
       return {
@@ -147,15 +181,32 @@ export function resolveStaticRequestPath(
             relativePath,
           ),
         }))
-        .find((candidate) =>
-          isPathInside(
-            candidate.rootDir,
-            candidate.resolvedPath,
-          ) &&
-          fs.existsSync(
-            candidate.resolvedPath,
-          ),
-        );
+        .find((candidate) => {
+          let realRoot: string;
+          let realPath: string;
+
+          try {
+            realRoot = fs.realpathSync(
+              path.resolve(
+                candidate.rootDir,
+              ),
+            );
+            realPath = fs.realpathSync(
+              path.resolve(
+                candidate.resolvedPath,
+              ),
+            );
+          } catch (error) {
+            return false;
+          }
+
+          return (
+            realPath === realRoot ||
+            realPath.startsWith(
+              realRoot + path.sep,
+            )
+          );
+        });
 
     if (assetCandidate) {
       return {
@@ -189,22 +240,6 @@ export function resolveStaticRequestPath(
       ),
     ),
   };
-}
-
-function isPathInside(
-  root: string,
-  candidate: string,
-): boolean {
-  const relative = path.relative(
-    path.resolve(root),
-    path.resolve(candidate),
-  );
-
-  return (
-    relative === '' ||
-    (!relative.startsWith('..') &&
-      !path.isAbsolute(relative))
-  );
 }
 
 export class HttpServerManager {
@@ -263,16 +298,47 @@ export class HttpServerManager {
         },
       );
 
-      if (!isPathInside(rootDir, resolvedPath)) {
+      const normalizedRoot = path.resolve(rootDir);
+      const normalizedPath = path.resolve(resolvedPath);
+
+      let realRoot: string;
+      let realPath: string;
+
+      try {
+        realRoot = fs.realpathSync(normalizedRoot);
+        realPath = fs.realpathSync(normalizedPath);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+          res.writeHead(404);
+          res.end('Not found');
+          return;
+        }
+
+        logger.error(
+          HttpServerMessages.staticFileReadFailed(
+            normalizedPath,
+            error as NodeJS.ErrnoException,
+          ),
+        );
+        res.writeHead(500);
+        res.end('Internal server error');
+        return;
+      }
+
+      if (
+        !realPath.startsWith(
+          realRoot + path.sep,
+        )
+      ) {
         res.writeHead(403);
         res.end('Forbidden');
         return;
       }
 
-      const stream = fs.createReadStream(resolvedPath);
+      const stream = fs.createReadStream(realPath);
       stream.on('error', (error: NodeJS.ErrnoException) => {
         if (res.headersSent) {
-          logger.error(HttpServerMessages.staticFileReadFailed(resolvedPath, error));
+          logger.error(HttpServerMessages.staticFileReadFailed(realPath, error));
           res.destroy(error);
           return;
         }
@@ -284,7 +350,7 @@ export class HttpServerManager {
           res.end('Not found');
           return;
         }
-        logger.error(HttpServerMessages.staticFileReadFailed(resolvedPath, error));
+        logger.error(HttpServerMessages.staticFileReadFailed(realPath, error));
         res.writeHead(500);
         res.end('Internal server error');
       });

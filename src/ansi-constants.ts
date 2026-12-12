@@ -8,8 +8,10 @@ export const getMaxWidth = (): number =>
 export const MAX_WIDTH = getMaxWidth();
 
 // ─── ANSI regex ────────────────────────────────────────────
+// The CSI and OSC bodies exclude the characters their terminators start with,
+// so the pattern cannot backtrack over a long run of escape characters.
 export const ANSI_FULL_REGEX =
-  /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1B\\))/g;
+  /\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1B]*(?:\x07|\x1B\\)|[@-Z\\^_])/g;
 
 // ─── Emoji support ─────────────────────────────────────────
 let ansiMode = false;

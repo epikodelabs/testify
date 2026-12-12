@@ -44,4 +44,28 @@ describe('Node CLI execution', () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+
+  it('relays child failures without duplicating the Error prefix', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'testify-child-failure-'));
+    const file = join(directory, 'runner.mjs');
+    try {
+      await writeFile(file, `
+        export async function run() {
+          throw new Error('boom');
+        }
+      `);
+
+      const execution = new NodeCliExecution();
+      const failure = await execution.run(file, {}, { suppressConsoleLogs: true }).then(
+        () => undefined,
+        (error: Error) => error,
+      );
+      expect(failure).toBeInstanceOf(Error);
+      expect(failure!.message).toBe('boom');
+      expect(failure!.stack).toMatch(/^Error: boom\n/);
+      expect(failure!.stack).not.toContain('Error: Error:');
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 });

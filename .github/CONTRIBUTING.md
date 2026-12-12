@@ -43,3 +43,9 @@ Before submitting a PR, please check that:
 CI runs on Ubuntu with Node.js 22. It checks TypeScript, builds Testify,
 runs the Node test suite, and runs a headless Chromium smoke test. Please
 check that the build succeeded after submitting your PR.
+
+## Releasing
+
+Maintainers stage and finalize releases through GitHub Actions. See
+[RELEASING.md](RELEASING.md) for the release process and the repository
+settings it depends on.

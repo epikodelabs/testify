@@ -44,7 +44,7 @@ export default defineConfig({
       output: {
         entryFileNames: 'bin/testify',
         format: 'es',
-        inlineDynamicImports: true,
+        codeSplitting: false,
         banner: `#!/usr/bin/env node
 import { createRequire as ___createRequire } from 'module';
 const require = ___createRequire(import.meta.url);
