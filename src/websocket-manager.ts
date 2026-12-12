@@ -70,7 +70,7 @@ export class WebSocketManager extends EventEmitter {
     let specFiles: string[] = [];
     try {
       const files = await this.fileDiscovery.scanDir(this.config.outDir, '/**/*.{js,mjs}');
-      specFiles = files.filter(file => /\.spec\.(?:js|mjs)$/i.test(file)).map(file => path.basename(file)).sort();
+      specFiles = files.filter(file => /\.spec\.(?:js|mjs)$/i.test(file)).map(file => path.basename(file)).sort((a, b) => a.localeCompare(b));
       if (this.selectedSpecFiles) specFiles = specFiles.filter(file => this.selectedSpecFiles!.includes(file));
     } catch (error) {
       logger.error(WebSocketMessages.hmrScanFailed(error));

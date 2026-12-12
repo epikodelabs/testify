@@ -41,7 +41,9 @@ export type WrapMode = 'word' | 'char';
 
 export function normalize(text: string): string {
   return text
-    .replace(/\s*\r?\n\s*/g, '') // strip newlines and surrounding whitespace
+    .split(/\r?\n/) // strip newlines and surrounding whitespace
+    .map((line) => line.trim())
+    .join('')
     .replace(/[\uFEFF\xA0\t]/g, ' ')
     .replace(/\s{2,}/g, ' ')
     .trim();

@@ -8,7 +8,7 @@ export function findSpecFileMatches(files: string[], selector: string, cwd = pro
   const hasPath = value.includes('/') || path.isAbsolute(value);
   const requested = fold(hasPath ? norm(path.resolve(cwd, value)) : value);
   const candidate = (file: string) => fold(hasPath ? norm(path.resolve(cwd, file)) : path.posix.basename(norm(file)));
-  const unique = [...new Set(files)].sort();
+  const unique = [...new Set(files)].sort((a, b) => a.localeCompare(b));
   const exact = unique.filter(file => candidate(file) === requested);
   if (exact.length) return exact;
   const stem = (file: string) => file.replace(/\.(?:[cm]?[jt]sx?)$/i, '');

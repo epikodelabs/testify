@@ -5,7 +5,7 @@ import {
   startLiveTerminalView,
   type LiveTerminalView,
 } from './ink-output';
-import { isAnsiMode, supportsColor } from './ansi-constants';
+import { ANSI_FULL_REGEX, isAnsiMode, supportsColor } from './ansi-constants';
 import { wrapLine } from './utils';
 import {
   installConsoleCapture,
@@ -357,7 +357,7 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
       this.buffer = this.buffer.slice(completeLength);
     }
 
-    const visibleBuffer = this.buffer.replace(/\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, '');
+    const visibleBuffer = this.buffer.replace(ANSI_FULL_REGEX, '');
     if (force || visibleBuffer.length >= (process.stdout.columns ?? 80)) {
       this.output(this.buffer);
       this.buffer = '';
