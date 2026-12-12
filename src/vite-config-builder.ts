@@ -346,7 +346,13 @@ export class ViteConfigBuilder {
 
     const stripCommentsAndStrings = (input: string): string => {
       let out = input.replace(/\/\*[\s\S]*?\*\//g, '');
-      out = out.replace(/\/\/.*$/gm, '');
+      out = out
+        .split('\n')
+        .map((line) => {
+          const commentStart = line.indexOf('//');
+          return commentStart === -1 ? line : line.slice(0, commentStart);
+        })
+        .join('\n');
       out = out.replace(/(['"`])(?:\\.|(?!\1)[^\\])*\1/g, '');
       return out;
     };
