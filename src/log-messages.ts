@@ -47,19 +47,10 @@ export const BrowserMessages = {
   browserExecutionFailed: (name: string, message: string) =>
     `%error% Browser execution failed for "${name}": ${message}`,
 
-  navigatingToTestPage: () =>
-    `%globe% Navigating to test page...`,
-
-  testsAbortedByUser: () =>
-    `%stop% Tests aborted by user (Ctrl+C)`,
-
   browserCloseFailed: (error: unknown) =>
     `Failed to close browser: ${error instanceof Error ? error.message : String(error)}`,
   browserCloseCallbackFailed: (error: unknown) =>
     `Browser close callback failed: ${error instanceof Error ? error.message : String(error)}`,
-  testExecutionFailed: (error: unknown) =>
-    `%error% Test execution failed: ${error}`,
-
   browserConsoleError: (text: string) =>
     `%error% ${text}`,
 
@@ -78,32 +69,14 @@ export const BrowserMessages = {
   unknownBrowserFallbackToChrome: (name: string) =>
     `%warn%  Unknown browser "${name}", using Chrome instead`,
 
-  browserNotInstalled: (name: string) =>
-    `%error% Browser "${name}" is not installed.`,
-
-  browserInstallTip: (name: string) =>
-    `%bulb% Tip: Install it by running: npx playwright install ${name.toLowerCase()}`,
-
   installingBrowserRevision: (name: string) =>
     `Installing missing ${name} revision (this can take a minute)...`,
 
   installedBrowserRevision: (name: string) =>
     `Installed missing ${name} revision`,
 
-  openingBrowser: (name: string) =>
-    `%globe% Opening ${name} browser...`,
-
-  playwrightNotInstalledManual: (url: string) =>
-    `%info% Playwright runtime not available. Please open browser manually: ${url}`,
-
-  playwrightAutoOpenTip: () =>
-    `%bulb% Tip: Install browsers explicitly to enable automatic browser opening:\n   npx playwright install`,
-
   failedToOpenBrowser: (message: string) =>
     `%error% Failed to open browser: ${message}`,
-
-  openBrowserManually: (url: string) =>
-    `%bulb% Please open browser manually: ${url}`,
 
   failedToCloseBrowser: (error: unknown) =>
     `%error% Failed to close browser: ${error}`,
@@ -245,23 +218,9 @@ export const ConfigMessages = {
 // ─── console-reporter.ts ─────────────────────────────────────────────────────
 
 export const ReporterMessages = {
-  suiteTreeBuilt: (suites: number | undefined, specs: number | undefined) =>
-    `%puzzle% Suite tree built (${suites} suites, ${specs} specs).`,
-
-  allTestsPassed: () =>
-    `[OK] ALL TESTS PASSED`,
-
-  allTestsPassedWithPending: (pendingCount: number) =>
-    `[OK] ALL TESTS PASSED (${pendingCount} pending)`,
-
-  testsFailed: (count: number) =>
-    `[ERROR] ${count} TEST${count === 1 ? '' : 'S'} FAILED`,
-
   testsIncomplete: () =>
     `[WARN] TESTS INCOMPLETE`,
 
-  unknownStatus: (status: string) =>
-    `[WARN] UNKNOWN STATUS: ${status}`,
 };
 
 // ─── coverage-report-generator.ts ────────────────────────────────────────────
@@ -273,15 +232,11 @@ export const CoverageMessages = {
   failedToWriteCoverage: (error: unknown) =>
     `%error% Failed to write coverage file: ${error}`,
 
-  coverageReportsGenerated: () =>
-    `%checked% Coverage reports generated successfully`,
 };
 
 // ─── file-discovery-service.ts ───────────────────────────────────────────────
 
 export const FileDiscoveryMessages = {
-  errorDiscoveringFiles: (error: unknown) =>
-    `%error% Error discovering files: ${error}`,
   browserCompatibilityExcluded: (
     specCount: number,
     srcCount: number,
@@ -307,26 +262,8 @@ export const HostAdapterMessages = {
 // ─── http-server-manager.ts ──────────────────────────────────────────────────
 
 export const HttpServerMessages = {
-  serverRunning: (port: number) =>
-    `%rocket% Test server running at http://${TEST_SERVER_HOST}:${port}`,
-
-  portBusyRetrying: (port: number) =>
-    `%hourglass% Port ${port} is busy. Waiting 3s before reclaiming it...`,
-
   portAcquired: (port: number) =>
     `%checked% Port ${port} acquired.`,
-
-  failedToReleasePort: (port: number) =>
-    `%error% Unable to release port ${port}.`,
-
-  portReclaimed: (port: number) =>
-    `%checked% Port ${port} reclaimed.`,
-
-  portStillBusy: (port: number) =>
-    `%error% Port ${port} is still busy after reclaim attempt.`,
-
-  portHeldByThisProcess: (port: number) =>
-    `%error% Port ${port} is already in use by this Testify process.`,
 
   staticFileReadFailed: (filePath: string, error: unknown) =>
     `%error% Failed to read ${filePath} while serving the test page: ${error}`,
@@ -412,9 +349,6 @@ export const HmrMessages = {
   watcherError: (error: unknown) =>
     `%error% File watcher error: ${error}`,
 
-  viteBuildFailed: (error: unknown) =>
-    `%error% Vite build failed: ${toConsoleSafe(String(error))}`,
-
   retryingWithFilteredEntries: () =>
     `%refresh% Retrying build with filtered entry points...`,
 
@@ -443,8 +377,6 @@ export const HtmlMessages = {
   generatedHmrTestPage: (relativePath: string) =>
     `%doc% Generated HMR-enabled test page: ${relativePath}`,
 
-  faviconNotFound: (faviconPath: string) =>
-    `%warn%  Favicon not found at ${faviconPath}, using default <link>`,
 };
 
 // ─── node-test-runner.ts ─────────────────────────────────────────────────────
@@ -467,36 +399,17 @@ export const NodeRunnerMessages = {
   testProcessAlreadyRunning: () =>
     `%error% Test process is already running`,
 
-  unhandledRejection: (error: string) =>
-    `%error% ${error}`,
-
-  uncaughtException: (error: string) =>
-    `%error% ${error}`,
-
   caughtSignal: (signal: string) =>
     `%stop% Caught signal: ${signal}`,
 
-  errorDuringExecution: (message: string) =>
-    `%error% Error during test execution: ${message}`,
-
-  failedToRunTests: (message: string) =>
-    `%error% Failed to run tests: ${message}`,
 };
 
 // ─── process-lock.ts ─────────────────────────────────────────────────────────
 
 export const ProcessLockMessages = {
-  staleLockFile: (pid: number) =>
-    `%broom% Stale lock file found (PID ${pid} is gone). Removing.`,
-
-  nonNodeProcess: (pid: number, name: string) =>
-    `%warn%  PID ${pid} does not appear to be a Node process (${name}). Skipping kill.`,
-
   couldNotTerminate: (pid: number) =>
     `%error% Could not terminate previous testify instance (PID ${pid}).`,
 
-  terminatedPrevious: (pid: number) =>
-    `%lock% Terminated previous testify instance (PID ${pid}).`,
 };
 
 // ─── ts-jasmine-cli.ts ────────────────────────────────────────────────────────
@@ -514,12 +427,6 @@ export const JasmineCLIMessages = {
   invalidSeedValue: (value: string) =>
     `%error% Invalid --seed value: ${value}`,
 
-  notRunningInVsCode: () =>
-    `%error% \`npx jasmine init\` is only supported when run from VS Code.`,
-
-  openVsCodeTerminalHint: () =>
-    `%info% Open VS Code, then run this from the integrated terminal (Terminal -> New Terminal).`,
-
   createdVsCodeLaunchConfig: () =>
     `%info% Created VS Code launch config`,
 
@@ -532,17 +439,8 @@ export const JasmineCLIMessages = {
   addConfigManually: () =>
     `%info% Add this configuration manually:`,
 
-  vsCodeConfigAlreadyContains: (name: string) =>
-    `%info% VS Code launch config already contains: ${name}`,
-
   updatedVsCodeLaunchConfig: () =>
     `%info% Updated VS Code launch config`,
-
-  unhandledRejection: (message: string) =>
-    `%error% ${message}`,
-
-  uncaughtException: (message: string) =>
-    `%error% ${message}`,
 
   failedToRunJasmine: (stack: string) =>
     `%error% Failed to run jasmine: ${stack}`,
@@ -551,9 +449,6 @@ export const JasmineCLIMessages = {
 // ─── vite-config-builder.ts ──────────────────────────────────────────────────
 
 export const ViteConfigMessages = {
-  noFilesToBuild: () =>
-    `%error% No files found to build`,
-
   incrementalBuild: (count: number) =>
     `%box% Incremental build: ${count} files`,
 
@@ -573,9 +468,6 @@ export const RunnerMessages = {
   noTestFilesFound: (locations: string) =>
     `%warn% No matching spec files found in ${locations}. Nothing to run.`,
 
-  buildFailed: (error: unknown) =>
-    `%error% Build failed: ${toConsoleSafe(String(error))}`,
-
   preprocessFailed: (error: unknown) =>
     `%error% Preprocessing failed: ${toConsoleSafe(String(error))}`,
 
@@ -584,9 +476,6 @@ export const RunnerMessages = {
 
   watchOnlyHeaded: () =>
     `%error% --watch mode is only supported in headed browser environments.`,
-
-  startingWatchMode: () =>
-    `%eyes% Starting Jasmine Test Runner in Watch Mode...`,
 
   startingHmrWatcher: () =>
     `%fire% Starting HMR file watcher...`,
@@ -606,20 +495,11 @@ export const RunnerMessages = {
   sessionExitCleanupFailed: (error: unknown) =>
     `%error% Session exit requested, but cleanup after it failed: ${error}`,
 
-  headlessBrowserUnavailable: () =>
-    `%warn%  Headless browser not available. Falling back to Node.js runner.`,
-
   browserTestExecutionFailed: (error: unknown) =>
     `%error% Browser test execution failed: ${toConsoleSafe(String(error))}`,
 
   coverageGenerationFailed: (error: unknown) =>
     `%error% Tests finished, but coverage generation failed: ${error}`,
-
-  nodeTestExecutionFailed: (message: string) =>
-    `%error% Node test execution failed: ${message}`,
-
-  webSocketReadyWithReporting: () =>
-    `%satellite% WebSocket server ready for real-time test reporting`,
 
   browserWindowClosedPrematurely: () =>
     `%refresh% Browser window closed prematurely`,
@@ -648,9 +528,6 @@ export const RunnerMessages = {
   instrumentingModules: (count: number) =>
     `%tool% Instrumenting ${count} compiled ${count === 1 ? 'module' : 'modules'}...`,
 
-  generatingTestPage: () =>
-    `%page% Generating test page...`,
-
   generatedTestPage: () =>
     `%page% Generated test page: index.html`,
 
@@ -670,9 +547,6 @@ export const RunnerMessages = {
 // ─── websocket-manager.ts ────────────────────────────────────────────────────
 
 export const WebSocketMessages = {
-  clientConnected: () =>
-    `%plug% WebSocket client connected`,
-
   failedToParseMessage: (error: unknown) =>
     `%error% Failed to parse WebSocket message: ${error}`,
 

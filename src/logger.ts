@@ -1,5 +1,4 @@
-import { ANSI_FULL_REGEX, getMaxWidth, supportsColor } from './ansi-constants';
-import { LOG_MESSAGES, LogMessageTemplate } from './messages';
+import { getMaxWidth, supportsColor } from './ansi-constants';
 import { replacePlaceholders } from './symbols';
 import { sanitizeTerminalText } from './utils';
 import {
@@ -15,8 +14,6 @@ import {
   startLiveTerminalView,
   type LiveTerminalView,
 } from './ink-output';
-
-type LogMessageKey = keyof typeof LOG_MESSAGES;
 
 const LEGACY_LOG_TAG_PREFIX =
   /^\[(?:ERROR|WARN|INFO|BROWSER|FILE|TREE|STOP|TIP|START|WAIT|READY|ADD|REM|DIR|BUILD|RETRY|CLEAN|LOCK|HMR|WS|CONN|OK|WATCH)\]\s*/;
@@ -92,62 +89,10 @@ export class Logger {
     this.outputEnabled = false;
   }
 
-  // ─── New API: structured log messages ────────────────────
+  // ─── Printing API ────────────────────────────────────────
 
-  public log<T extends LogMessageKey>(
-    key: T,
-    ...args: Parameters<(typeof LOG_MESSAGES)[T]['text']>
-  ) {
+  print(msg: string): void {
     if (areTestLogsSuppressed() || !this.outputEnabled) return;
-
-    const template: LogMessageTemplate = LOG_MESSAGES[key];
-    const rawMessage = template.text(...args);
-    const { formattedMessage, style, stream } = this.formatStructured(rawMessage, template);
-    stream.write(renderTerminalText(formattedMessage, style) + '\n');
-  }
-
-  private formatStructured(
-    rawMessage: string,
-    template: LogMessageTemplate
-  ): { formattedMessage: string; style: InkTextStyle; stream: NodeJS.WriteStream } {
-    const { type, icon } = template;
-    let style: InkTextStyle = {};
-    let stream: NodeJS.WriteStream = process.stdout;
-    let messageContent = rawMessage;
-
-    switch (type) {
-      case 'error':
-        style = { color: 'red' };
-        stream = process.stderr;
-        break;
-      case 'warning':
-        style = { color: 'yellow' };
-        break;
-      case 'info':
-        style = { color: 'cyan' };
-        break;
-      case 'debug':
-        style = { color: 'blue' };
-        break;
-    }
-
-    if (supportsColor()) {
-      const iconStr = icon ? `${icon} ` : '';
-      const prefixMatch = rawMessage.match(/^\[.*?\]\s*(.*)/);
-      messageContent = prefixMatch && prefixMatch[1] ? prefixMatch[1] : rawMessage;
-      return { formattedMessage: `${iconStr}${messageContent}`, style, stream };
-    }
-
-    const tag = `[${template.type.toUpperCase()}]`;
-    const prefixMatch = rawMessage.match(/^\[.*?\]\s*(.*)/);
-    messageContent = prefixMatch && prefixMatch[1] ? prefixMatch[1] : rawMessage;
-    return { formattedMessage: `${tag} ${messageContent}`, style, stream };
-  }
-
-  // ─── Legacy API: direct printing ─────────────────────────
-
-  print(msg: string) {
-    if (areTestLogsSuppressed() || !this.outputEnabled) return true;
 
     const prompt =
       supportsColor()
@@ -172,11 +117,10 @@ export class Logger {
       this.addLine(renderedLine);
     }
     this.showPrompt = false;
-    return true;
   }
 
-  println(msg = '') {
-    if (areTestLogsSuppressed() && this.outputEnabled) return true;
+  println(msg = ''): void {
+    if (areTestLogsSuppressed() && this.outputEnabled) return;
 
     // Preparation is assembled as one card. Legacy callers still use
     // `println`, so absorb their ordinary setup notices instead of leaking
@@ -184,70 +128,42 @@ export class Logger {
     if (msg && this.preparationLines) {
       if (/^%bulb%\s*/i.test(msg)) this.preparationDiagnostic('hint', msg);
       else this.preparationStep('STATUS', msg);
-      return true;
+      return;
     }
     if (msg && this.preparationFlushed) {
       if (/^%bulb%\s*/i.test(msg)) this.printRuntimePanel('TIP', msg, 'yellow');
       else this.printRuntimePanel('STATUS', msg, 'cyan');
-      return true;
+      return;
     }
-    if (!this.outputEnabled) return true;
+    if (!this.outputEnabled) return;
 
     if (msg) this.print(msg);
     process.stdout.write('\n');
     this.addLine('');
     this.showPrompt = true;
-    return true;
   }
 
-  /** Surface an actionable tip with the standardized hint row style. */
-  hint(msg: string) {
-    if (areTestLogsSuppressed() && this.outputEnabled) return true;
-    if (this.preparationLines) {
-      this.preparationDiagnostic('hint', msg);
-      return true;
-    }
-    if (this.preparationFlushed) {
-      this.printRuntimePanel('TIP', msg, 'yellow');
-      return true;
-    }
-    if (!this.outputEnabled) return true;
-
-    const text = this.cleanPreparationMessage(msg);
-    const rich = supportsColor();
-    const line = rich
-      ? renderTerminalText(`↳  ${text}`, { color: 'yellow' })
-      : `[TIP] ${text}`;
-    this.writeLine(line);
-    process.stdout.write('\n');
-    this.addLine(line);
-    this.showPrompt = true;
-    return true;
-  }
-
-  printRaw(line: string) {
-    if (areTestLogsSuppressed() || !this.outputEnabled) return true;
+  printRaw(line: string): void {
+    if (areTestLogsSuppressed() || !this.outputEnabled) return;
 
     process.stdout.write(line);
     this.addLine(line, { isRaw: true });
-    return true;
   }
 
-  printlnRaw(line = '') {
-    if (areTestLogsSuppressed() || !this.outputEnabled) return true;
+  printlnRaw(line = ''): void {
+    if (areTestLogsSuppressed() || !this.outputEnabled) return;
 
     this.printRaw(line);
     process.stdout.write('\n');
     this.addLine('', { isRaw: true });
-    return true;
   }
 
   /** Start one live preparation surface. The banner remains completely separate. */
-  preparationStart(_message: string) {
-    if (areTestLogsSuppressed() && this.outputEnabled) return true;
+  preparationStart(_message: string): void {
+    if (areTestLogsSuppressed() && this.outputEnabled) return;
     // Preparation has single ownership of the terminal before execution. Once
     // flushed, later runner/mode activity must never reopen the live surface.
-    if (this.preparationFlushed) return true;
+    if (this.preparationFlushed) return;
     this.preparationLines ??= [];
     this.preparationItems ??= [];
     this.preparationDiagnostics ??= [];
@@ -266,7 +182,6 @@ export class Logger {
     ) {
       this.preparationView = startLiveTerminalView(this.renderPreparationPanel());
     }
-    return true;
   }
 
   /**
@@ -274,15 +189,14 @@ export class Logger {
    * Every execution branch uses this same list; steps that do not apply to the
    * selected branch remain visible and are marked skipped when preparation ends.
    */
-  preparationContextLabel(context: string) {
-    if ((areTestLogsSuppressed() && this.outputEnabled) || this.preparationFlushed) return true;
+  preparationContextLabel(context: string): void {
+    if ((areTestLogsSuppressed() && this.outputEnabled) || this.preparationFlushed) return;
     this.preparationContext = context.trim().toUpperCase();
     this.updatePreparationView();
-    return true;
   }
 
-  preparationPlan(steps: readonly PreparationPlanStep[]) {
-    if ((areTestLogsSuppressed() && this.outputEnabled) || this.preparationFlushed) return true;
+  preparationPlan(steps: readonly PreparationPlanStep[]): void {
+    if ((areTestLogsSuppressed() && this.outputEnabled) || this.preparationFlushed) return;
     const previous = new Map(
       (this.preparationItems ?? []).map((item) => [item.label, item] as const),
     );
@@ -304,14 +218,13 @@ export class Logger {
       this.preparationActiveLabel = null;
     }
     this.syncPreparationLines();
-    return true;
   }
 
-  preparationStep(label: string, message: string, complete = false) {
-    if (areTestLogsSuppressed() && this.outputEnabled) return true;
+  preparationStep(label: string, message: string, complete = false): void {
+    if (areTestLogsSuppressed() && this.outputEnabled) return;
     if (!this.preparationItems && this.preparationFlushed) {
       this.printRuntimePanel(label, message, 'cyan');
-      return true;
+      return;
     }
 
     this.preparationItems ??= [];
@@ -355,13 +268,12 @@ export class Logger {
 
     this.preparationActiveLabel = complete ? null : labelText;
     this.syncPreparationLines();
-    return true;
   }
 
-  preparationComplete(label: string, message?: string) {
-    if ((areTestLogsSuppressed() && this.outputEnabled) || this.preparationFlushed) return true;
+  preparationComplete(label: string, message?: string): void {
+    if ((areTestLogsSuppressed() && this.outputEnabled) || this.preparationFlushed) return;
     const item = this.preparationItems?.find((candidate) => candidate.label === label.trim());
-    if (!item) return true;
+    if (!item) return;
     if (message) item.message = this.cleanPreparationMessage(message);
     if (item.status !== 'warning' && item.status !== 'failed') {
       item.status = 'complete';
@@ -370,25 +282,11 @@ export class Logger {
       this.preparationActiveLabel = null;
     }
     this.syncPreparationLines();
-    return true;
-  }
-
-  preparationSkip(label: string, message?: string) {
-    if ((areTestLogsSuppressed() && this.outputEnabled) || this.preparationFlushed) return true;
-    const item = this.preparationItems?.find((candidate) => candidate.label === label.trim());
-    if (!item) return true;
-    if (message) item.message = this.cleanPreparationMessage(message);
-    item.status = 'skipped';
-    if (this.preparationActiveLabel === item.label) {
-      this.preparationActiveLabel = null;
-    }
-    this.syncPreparationLines();
-    return true;
   }
 
   /** Print the preparation card once, immediately before execution begins. */
-  flushPreparation() {
-    if ((areTestLogsSuppressed() && this.outputEnabled) || !this.preparationLines) return true;
+  flushPreparation(): void {
+    if ((areTestLogsSuppressed() && this.outputEnabled) || !this.preparationLines) return;
 
     const failed = this.preparationHasErrors();
     if (this.preparationItems) {
@@ -423,23 +321,22 @@ export class Logger {
     this.preparationDiagnostics = null;
     this.preparationActiveLabel = null;
     this.preparationFlushed = true;
-    return true;
   }
 
-  error(msg: string, hint?: string) {
+  error(msg: string, hint?: string): void {
     // State-only loggers must keep recording diagnostics under suppression;
     // only loggers that own stdout stand down (same contract as the
     // preparation lifecycle methods).
-    if (areTestLogsSuppressed() && this.outputEnabled) return true;
+    if (areTestLogsSuppressed() && this.outputEnabled) return;
     if (this.preparationLines) {
       this.preparationDiagnostic('error', msg, hint);
-      return true;
+      return;
     }
     if (this.preparationFlushed) {
       this.printRuntimePanel('ERROR', msg, 'red', hint);
-      return true;
+      return;
     }
-    if (!this.outputEnabled) return true;
+    if (!this.outputEnabled) return;
 
     msg = this.stripLegacyPrefix(
       msg,
@@ -474,11 +371,10 @@ export class Logger {
     if (resolvedHint) this.printStandaloneHint(resolvedHint, process.stderr);
     process.stderr.write('\n');
     this.showPrompt = true;
-    return true;
   }
 
-  warn(msg: string, hint?: string) {
-    if (areTestLogsSuppressed() && this.outputEnabled) return true;
+  warn(msg: string, hint?: string): void {
+    if (areTestLogsSuppressed() && this.outputEnabled) return;
     if (this.preparationLines) {
       if (hasPreparationLog()) {
         const cleaned = this.cleanPreparationMessage(msg);
@@ -490,16 +386,16 @@ export class Logger {
           cleaned.split('\n')[0].trim(),
           hint,
         );
-        return true;
+        return;
       }
       this.preparationDiagnostic('warning', msg, hint);
-      return true;
+      return;
     }
     if (this.preparationFlushed) {
       this.printRuntimePanel('WARNING', msg, 'yellow', hint);
-      return true;
+      return;
     }
-    if (!this.outputEnabled) return true;
+    if (!this.outputEnabled) return;
 
     msg = this.stripLegacyPrefix(
       msg,
@@ -527,26 +423,11 @@ export class Logger {
     }
     process.stdout.write('\n');
     this.showPrompt = true;
-    return true;
   }
 
   clearLine() {
     if (!supportsColor()) return;
     process.stdout.write('\r\x1b[K');
-  }
-
-  // ─── Utilities ───────────────────────────────────────────
-
-  normalize(text: string): string {
-    return text
-      .replace(/[^\S\r\n]*\r?\n[^\S\r\n]*/g, '')
-      .replace(/[\uFEFF\xA0\t]/g, ' ')
-      .replace(/\s{2,}/g, ' ')
-      .trim();
-  }
-
-  visibleWidth(str: string): number {
-    return [...str.replace(ANSI_FULL_REGEX, '')].length;
   }
 
   // ─── Internal helpers ────────────────────────────────────
