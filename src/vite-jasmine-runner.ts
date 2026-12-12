@@ -498,7 +498,10 @@ export class ViteJasmineRunner extends EventEmitter {
   abort(message?: string): number {
     this.aborting = true;
     this.abortExitCode = message === 'SIGTERM' ? EXIT_CODES.SIGTERM : EXIT_CODES.SIGINT;
-    this.nodeTestRunner?.stop();
+    // abort() is synchronous; NodeTestRunner.stop() only resets runner state.
+    this.nodeTestRunner?.stop().catch((error) => {
+      logger.error(`Failed to stop the Node test runner: ${error instanceof Error ? error.message : String(error)}`);
+    });
     this.browserManager.abort((message ?? 'SIGINT') as NodeJS.Signals);
     const exitCode = this.consoleReporter.hasCompletedRun()
       ? (message === 'SIGTERM' ? EXIT_CODES.SIGTERM : EXIT_CODES.SIGINT)

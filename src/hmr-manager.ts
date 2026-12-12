@@ -485,16 +485,25 @@ export class HmrManager extends EventEmitter {
 
     watcher.on('change', filePath => {
       filePath = this.toCanonicalEventPath(filePath);
-      if (this.matchesFilter(filePath)) this.queueRebuild(filePath, 'change');
+      if (!this.matchesFilter(filePath)) return;
+      this.queueRebuild(filePath, 'change').catch(error => {
+        logger.error(HmrMessages.rebuildFailed(error));
+      });
     });
     watcher.on('add', filePath => {
       filePath = this.toCanonicalEventPath(filePath);
-      if (this.matchesFilter(filePath)) this.handleFileAdd(filePath);
+      if (!this.matchesFilter(filePath)) return;
+      this.handleFileAdd(filePath).catch(error => {
+        logger.error(HmrMessages.errorInHandleFileAdd(error));
+      });
     });
 
     watcher.on('unlink', filePath => {
       filePath = this.toCanonicalEventPath(filePath);
-      if (this.matchesFilter(filePath)) this.handleFileRemove(filePath);
+      if (!this.matchesFilter(filePath)) return;
+      this.handleFileRemove(filePath).catch(error => {
+        logger.error(HmrMessages.errorInHandleFileRemove(error));
+      });
     });
 
     watcher.on('addDir', dirPath => this.handleDirectoryAdd(this.toCanonicalEventPath(dirPath)));
