@@ -19,6 +19,14 @@ function fail(message) {
   errors.push(message);
 }
 
+function normalizeRepositoryUrl(value) {
+  let result = value;
+  if (result?.startsWith('git+')) result = result.slice(4);
+  if (result?.endsWith('.git')) result = result.slice(0, -4);
+  while (result?.endsWith('/')) result = result.slice(0, -1);
+  return result;
+}
+
 const [rootManifest, lockfile] = await Promise.all([
   readJson(path.join(root, 'package.json')),
   readJson(path.join(root, 'package-lock.json')),
@@ -48,10 +56,7 @@ for (const lockVersion of [
 }
 
 const expectedRepository = `https://github.com/${process.env.GITHUB_REPOSITORY ?? 'epikodelabs/testify'}`;
-const declaredRepository = rootManifest.repository?.url
-  ?.replace(/^git\+/, '')
-  .replace(/\.git$/, '')
-  .replace(/\/+$/, '');
+const declaredRepository = normalizeRepositoryUrl(rootManifest.repository?.url);
 
 if (rootManifest.repository?.type !== 'git') {
   fail('package.json must declare repository.type as "git" for npm provenance.');
