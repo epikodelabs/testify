@@ -22,6 +22,6 @@ describe('NodeRunnerHost typed surface', () => {
       ) => Promise<ExecutionResult> =
         host.run.bind(host);
 
-    void run;
+    expect(typeof run).toBe('function');
   });
 });
