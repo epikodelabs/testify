@@ -380,7 +380,7 @@ function parseArgs(args: string[]): { files: string[]; options: CLIOptions } {
   if (indentArg) {
     const match = indentArg.match(/--indent[=:]?(\d+)/);
     if (match && match[1]) {
-      options.indent = parseInt(match[1], 10);
+      options.indent = Number.parseInt(match[1], 10);
     }
   }
 
