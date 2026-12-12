@@ -69,7 +69,7 @@ export class NodeRunnerHost {
           `[Testify debug] generated runner exports: ${
             Object.keys(
               runnerModule,
-            ).sort().join(', ')
+            ).sort((a, b) => a.localeCompare(b)).join(', ')
           }`,
         );
       }

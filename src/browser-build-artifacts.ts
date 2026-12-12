@@ -27,7 +27,7 @@ export function discoverBrowserBuildArtifacts(
       (file) =>
         /\.(?:js|mjs)$/i.test(file),
     )
-    .sort();
+    .sort((a, b) => a.localeCompare(b));
 
   return {
     outDir: normalizedOutDir,

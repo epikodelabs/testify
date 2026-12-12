@@ -195,7 +195,7 @@ export function getCatalogFiles(
         (file): file is string => !!file,
       ),
     ),
-  ].sort();
+  ].sort((a, b) => a.localeCompare(b));
 }
 
 export function getSpecIdsForFile(
