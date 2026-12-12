@@ -295,7 +295,8 @@ export class BrowserManager {
     const installer = this.installChild;
     if (installer?.pid) {
       if (process.platform === 'win32') {
-        execFile('taskkill', ['/PID', String(installer.pid), '/T', '/F'], { windowsHide: true }, (error) => {
+        const taskkill = join(process.env.SystemRoot ?? String.raw`C:\Windows`, 'System32', 'taskkill.exe');
+        execFile(taskkill, ['/PID', String(installer.pid), '/T', '/F'], { windowsHide: true }, (error) => {
           if (error && this.installChild === installer) {
             logger.warn(`Unable to stop the browser installer tree: ${error.message}`);
             installer.kill();

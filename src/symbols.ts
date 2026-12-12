@@ -88,11 +88,13 @@ export const ANSI_SYMBOLS: Record<string, string> = {
   not_run: '-',
 };
 
-export let SYMBOLS = supportsEmoji() ? TTY_SYMBOLS : ANSI_SYMBOLS;
+export const SYMBOLS: Record<string, string> = {
+  ...(supportsEmoji() ? TTY_SYMBOLS : ANSI_SYMBOLS),
+};
 
 export function setAnsiMode(): void {
   setAnsiModeConstant(true);
-  SYMBOLS = ANSI_SYMBOLS;
+  Object.assign(SYMBOLS, ANSI_SYMBOLS);
 }
 
 const PLACEHOLDER_RE = /%([a-z_][a-z0-9_]*)%/g;
