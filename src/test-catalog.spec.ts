@@ -1,6 +1,7 @@
 import { setTestifyFile } from './test-metadata';
 import {
   createTestCatalogFromJasmineEnv,
+  getCatalogFiles,
 } from './test-catalog';
 import {
   getSpecIdsForSuites,
@@ -140,6 +141,21 @@ describe('TestCatalog', () => {
 
 
 describe('TestCatalog file ownership', () => {
+  it('lists unique catalog files in sorted order', () => {
+    expect(
+      getCatalogFiles({
+        rootSuiteId: 'suite0',
+        suites: [
+          { id: 'suite1', description: 'Forms', fullName: 'Forms', file: 'z.spec.mjs' },
+        ],
+        specs: [
+          { id: 'spec1', description: 'one', fullName: 'Forms one', file: 'a.spec.mjs' },
+          { id: 'spec2', description: 'two', fullName: 'Forms two', file: 'z.spec.mjs' },
+        ],
+      }),
+    ).toEqual(['a.spec.mjs', 'z.spec.mjs']);
+  });
+
   it('captures file ownership from Jasmine metadata', () => {
     const spec = {
       id: 'spec1',
