@@ -14,9 +14,9 @@ export function findSpecFileMatches(files: string[], selector: string, cwd = pro
   const stem = (file: string) => file.replace(/\.(?:[cm]?[jt]sx?)$/i, '');
   const extensionless = unique.filter(file => stem(candidate(file)) === stem(requested));
   if (extensionless.length) return extensionless;
-  // `--file myspec` selects `myspec.spec.ts`: match the stem before the
-  // conventional `.spec` segment as a final fallback.
-  const bareStem = (file: string) => stem(file).replace(/\.spec$/i, '');
+  // `--file myspec` selects `myspec.spec.ts` or `myspec.test.ts`: match the
+  // stem before the conventional `.spec`/`.test` segment as a final fallback.
+  const bareStem = (file: string) => stem(file).replace(/\.(?:spec|test)$/i, '');
   return unique.filter(file => bareStem(candidate(file)) === bareStem(requested));
 }
 

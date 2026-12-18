@@ -48,6 +48,30 @@ describe('FileDiscoveryService', () => {
     }
   });
 
+  it('discovers .test files as specs and excludes them from sources', async () => {
+    const root = fs.mkdtempSync(path.join(process.cwd(), '.testify-discovery-'));
+
+    try {
+      fs.mkdirSync(path.join(root, 'src'));
+      fs.mkdirSync(path.join(root, 'tests'));
+      fs.writeFileSync(path.join(root, 'src', 'entry.ts'), 'export {};\n');
+      fs.writeFileSync(path.join(root, 'src', 'colocated.test.ts'), 'export {};\n');
+      fs.writeFileSync(path.join(root, 'tests', 'entry.test.ts'), 'export {};\n');
+      fs.writeFileSync(path.join(root, 'tests', 'entry.spec.ts'), 'export {};\n');
+
+      const service = new FileDiscoveryService(createConfig(root, 'node'));
+      const result = await service.discoverAllSources();
+
+      expect(result.srcFiles.map(file => path.basename(file))).toEqual(['entry.ts']);
+      expect(result.specFiles.map(file => path.basename(file)).sort()).toEqual([
+        'entry.spec.ts',
+        'entry.test.ts',
+      ]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('skips Node-only specs in browser mode', async () => {
     const root =
       fs.mkdtempSync(
