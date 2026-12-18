@@ -1783,16 +1783,17 @@ export class ConsoleReporter {
 
     const lines: string[] = [];
     if (pairWidth > contentWidth) {
-      for (const [leftLabel, leftValue, rightLabel, rightValue] of pairs) {
-        lines.push(this.factRow(leftLabel, leftValue), this.factRow(rightLabel, rightValue));
-      }
-    } else {
-      const symmetricWidth = Math.floor((contentWidth - labelWidth * 2 - 4) / 2);
-      const leftValueWidth =
-        symmetricWidth >= Math.max(leftWidth, rightWidth) ? symmetricWidth : leftWidth;
+      const valueWidth = Math.max(leftWidth, rightWidth);
       for (const [leftLabel, leftValue, rightLabel, rightValue] of pairs) {
         lines.push(
-          `${leftLabel.padEnd(labelWidth)} ${leftValue.padEnd(leftValueWidth)}  ${rightLabel.padEnd(labelWidth)} ${rightValue}`,
+          `${leftLabel.padEnd(labelWidth)} ${leftValue.padStart(valueWidth)}`,
+          `${rightLabel.padEnd(labelWidth)} ${rightValue.padStart(valueWidth)}`,
+        );
+      }
+    } else {
+      for (const [leftLabel, leftValue, rightLabel, rightValue] of pairs) {
+        lines.push(
+          `${leftLabel.padEnd(labelWidth)} ${leftValue.padStart(leftWidth)}  ${rightLabel.padEnd(labelWidth)} ${rightValue.padStart(rightWidth)}`,
         );
       }
     }
