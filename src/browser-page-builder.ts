@@ -183,15 +183,18 @@ ${this.getStaticSuiteFilterScript()}
 
     if (!selector) return '';
 
+    const toInlineScriptJson = (value: string): string =>
+      JSON.stringify(value).replace(/</g, '\\u003c');
+
     const matcher =
       selector instanceof RegExp
-        ? `const suiteMatcher = new RegExp(${JSON.stringify(selector.source)}, ${JSON.stringify(selector.flags)});
+        ? `const suiteMatcher = new RegExp(${toInlineScriptJson(selector.source)}, ${toInlineScriptJson(selector.flags)});
 const matchesSuite = (...values) => values.some((value) => {
   if (!value) return false;
   suiteMatcher.lastIndex = 0;
   return suiteMatcher.test(value);
 });`
-        : `const suiteSelector = ${JSON.stringify(selector)};
+        : `const suiteSelector = ${toInlineScriptJson(selector)};
 const matchesSuite = (...values) => values.some((value) =>
   value === suiteSelector || value?.includes(suiteSelector)
 );`;

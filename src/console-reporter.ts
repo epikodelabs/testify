@@ -1756,7 +1756,7 @@ export class ConsoleReporter {
       platform: process.platform,
       arch: process.arch,
       cwd: process.cwd(),
-      memory: `${memTotal} MB`,
+      memory: `${memTotal}MB`,
       pid: process.pid,
       uptime: `${uptime}s`,
     };
@@ -1773,7 +1773,7 @@ export class ConsoleReporter {
       ['Testify', getTestifyVersion(), 'Node.js', this.envInfo.node],
       ['Jasmine', this.envInfo.jasmine, 'Platform', this.envInfo.platform],
       ['Architecture', this.envInfo.arch, 'Process', String(this.envInfo.pid)],
-      ['Uptime', this.envInfo.uptime, 'Memory', `${this.envInfo.memory} heap`],
+      ['Uptime', this.envInfo.uptime, 'Memory', this.envInfo.memory],
     ];
     const labelWidth = 12;
     const rich = this.showColors && supportsColor();

@@ -19,6 +19,7 @@ export class WebSocketManager extends EventEmitter {
   private selectedSpecFiles: string[] | undefined;
   private jsonCleaner = new JSONCleaner();
   private failedSpecsCount: number = 0;
+  private failedSuitesCount: number = 0;
   private pendingSpecsCount: number = 0;
   private cleanupPromise: Promise<void> | null = null;
 
@@ -80,13 +81,23 @@ export class WebSocketManager extends EventEmitter {
 
   private handleWebSocketMessage(message: any): void {
     try {
+      if (!message || typeof message !== 'object') {
+        logger.warn(WebSocketMessages.unknownMessageType(String(message)));
+        return;
+      }
+
       switch (message.type) {
         case 'userAgent':
-          (this.reporter as any)?.userAgent?.(message.data, message.data.orderedSuites, message.data.orderedSpecs);
+          (this.reporter as any)?.userAgent?.(
+            message.data,
+            message.data?.orderedSuites,
+            message.data?.orderedSpecs,
+          );
           break;
 
         case 'jasmineStarted':
           this.failedSpecsCount = 0;
+          this.failedSuitesCount = 0;
           this.pendingSpecsCount = 0;
           // Browser reporters wrap Jasmine's suite info in `data`; passing
           // the transport envelope hides `order.random` and `order.seed`.
@@ -109,6 +120,9 @@ export class WebSocketManager extends EventEmitter {
           break;
         
         case 'suiteDone':
+          if (Array.isArray(message.failedExpectations) && message.failedExpectations.length > 0) {
+            this.failedSuitesCount += message.failedExpectations.length;
+          }
           this.reporter?.suiteDone(message);
           break;
 
@@ -131,7 +145,10 @@ export class WebSocketManager extends EventEmitter {
             )
               ? message.failedExpectations.length
               : 0;
-          const success = (message.overallStatus === 'passed' || message.overallStatus === 'incomplete') && this.failedSpecsCount === 0 && globalFailureCount === 0;
+          const success = (message.overallStatus === 'passed' || message.overallStatus === 'incomplete') &&
+            this.failedSpecsCount === 0 &&
+            this.failedSuitesCount === 0 &&
+            globalFailureCount === 0;
           const hasPending = message.overallStatus === 'incomplete' || this.pendingSpecsCount > 0;
           this.emit('testsCompleted', { success, hasPending, coverage });
           break;
