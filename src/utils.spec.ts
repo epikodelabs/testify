@@ -1,4 +1,18 @@
-import { visibleWidth, wrapLine } from './utils';
+import { normalize, splitTestFileName, visibleWidth, wrapLine } from './utils';
+
+describe('normalize', () => {
+  it('collapses lines and whitespace into one trimmed string', () => {
+    expect(normalize('  alpha   beta  ')).toBe('alpha beta');
+  });
+});
+
+describe('splitTestFileName', () => {
+  it('separates spec and test suffixes from the file stem', () => {
+    expect(splitTestFileName('forms.spec')).toEqual({ isTestFile: true, stemPath: 'forms' });
+    expect(splitTestFileName('forms.test')).toEqual({ isTestFile: true, stemPath: 'forms' });
+    expect(splitTestFileName('forms')).toEqual({ isTestFile: false, stemPath: 'forms' });
+  });
+});
 
 describe('wrapLine', () => {
   describe('char mode', () => {
