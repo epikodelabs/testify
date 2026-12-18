@@ -134,7 +134,7 @@ export class HmrManager extends EventEmitter {
   }
 
   private matchesFilter(filePath: string): boolean {
-    if (this.selectedSpecFiles && /\.spec\.(?:[cm]?[jt]sx?)$/i.test(filePath) &&
+    if (this.selectedSpecFiles && /\.(?:spec|test)\.(?:[cm]?[jt]sx?)$/i.test(filePath) &&
         !this.selectedSpecFiles.has(this.normalizedAbsolutePath(filePath))) return false;
     const normalizedPath = filePath;
 
@@ -172,7 +172,7 @@ export class HmrManager extends EventEmitter {
       return false;
     }
 
-    return /\.spec\.(?:ts|tsx|js|jsx|mts|cts|mjs)$/i
+    return /\.(?:spec|test)\.(?:ts|tsx|js|jsx|mts|cts|mjs)$/i
       .test(normalized);
   }
 

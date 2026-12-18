@@ -57,8 +57,8 @@ export class CoverageReportGenerator {
     const filteredCoverage = libCoverage.createCoverageMap();
     const filePaths = remappedCoverage.files();
     for (const filePath of filePaths) {
-      // Skip files matching spec patterns (*.spec.ts, *.spec.js, etc.)
-      if (!/\.spec\.(ts|tsx|js|jsx|mts|cts|mjs)$/i.test(filePath)) {
+      // Skip files matching spec/test patterns (*.spec.ts, *.test.ts, etc.)
+      if (!/\.(?:spec|test)\.(ts|tsx|js|jsx|mts|cts|mjs)$/i.test(filePath)) {
         try {
           const fileCoverage = remappedCoverage.fileCoverageFor(filePath);
           filteredCoverage.addFileCoverage(fileCoverage);
