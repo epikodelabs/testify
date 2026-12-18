@@ -21,6 +21,7 @@ import { renderTerminalProgressBar } from './terminal-progress-bar';
 import {
   appendPreparationDetails,
   getPreparationLogDisplayPath,
+  hasPreparationLogEntries,
 } from './preparation-log';
 
 export interface EnvironmentInfo {
@@ -131,6 +132,12 @@ export class ConsoleReporter {
   private readonly usesDefaultPrint: boolean;
   /** Counts captured by printSummary for the final status box recap. */
   private summaryStats: { passed: number; failed: number; pending: number; totalTime: number } | null = null;
+  private specResultLogLines: string[] = [];
+
+  /** Console shows suite progress, not per-spec results; keep the full list in the log. */
+  private logSpecResults(): void {
+    appendPreparationDetails('SPEC RESULTS', this.specResultLogLines);
+  }
 
   /** Keep output readable in a terminal while preserving ASCII-only --ansi output. */
   private get separator(): string {
@@ -631,6 +638,14 @@ export class ConsoleReporter {
         break;
     }
 
+    const duration =
+      typeof result.duration === 'number' && !Number.isNaN(result.duration)
+        ? ` (${this.formatDuration(result.duration)})`
+        : '';
+    const file = (result.file ?? spec?.file) ? ` [${result.file ?? spec?.file}]` : '';
+    const fullName = result.fullName ?? spec?.fullName ?? result.description ?? result.id;
+    this.specResultLogLines.push(`[${status}] ${fullName}${duration}${file}`);
+
     this.currentSpec = null;
     this.updateStatusLine();
   }
@@ -725,6 +740,7 @@ export class ConsoleReporter {
       );
     }
 
+    this.logSpecResults();
     this.printSummary(totalTime);
 
     this.flushResultPanel();
@@ -1666,10 +1682,14 @@ export class ConsoleReporter {
       `finished in ${duration}`,
     ].join(` ${this.separator} `);
 
+    const logPath = hasPreparationLogEntries()
+      ? getPreparationLogDisplayPath()
+      : null;
     const summaryLines = [
       ...(statsParts.length > 0 ? [statsParts.join(`  ${this.separator}  `)] : []),
       this.colored('gray', completionRecap),
       ...(slowestLine ? [this.colored('gray', slowestLine)] : []),
+      ...(logPath ? [this.colored('gray', `Log: ${logPath}`)] : []),
       ...uncompletedSpecs.map((spec) =>
         this.colored(
           'brightYellow',
@@ -1747,36 +1767,37 @@ export class ConsoleReporter {
     return `${label.padEnd(12)} ${value}`;
   }
 
-  /** Two compact facts make the runtime card easy to scan without losing data. */
-  private factPair(
-    leftLabel: string,
-    leftValue: string,
-    rightLabel: string,
-    rightValue: string,
-  ): string {
-    const labelWidth = 12;
-    const contentWidth = Math.max(40, this.lineWidth - 4);
-    const valueWidth = Math.max(
-      10,
-      Math.floor((contentWidth - (labelWidth * 2) - 4) / 2),
-    );
-    const shorten = (value: string) =>
-      value.length > valueWidth
-        ? `...${value.slice(-(valueWidth - 3))}`
-        : value;
-
-    return `${leftLabel.padEnd(labelWidth)} ${shorten(leftValue).padEnd(valueWidth)}  ${rightLabel.padEnd(labelWidth)} ${shorten(rightValue)}`;
-  }
-
   private printEnvironmentInfo() {
     if (!this.envInfo) this.envInfo = this.gatherEnvironmentInfo();
-    const lines = [
-      this.factPair('Testify', getTestifyVersion(), 'Node.js', this.envInfo.node),
-      this.factPair('Jasmine', this.envInfo.jasmine, 'Platform', this.envInfo.platform),
-      this.factPair('Architecture', this.envInfo.arch, 'Process', String(this.envInfo.pid)),
-      this.factPair('Uptime', this.envInfo.uptime, 'Memory', `${this.envInfo.memory} heap`),
-      this.factRow('Directory', this.envInfo.cwd),
+    const pairs: Array<[string, string, string, string]> = [
+      ['Testify', getTestifyVersion(), 'Node.js', this.envInfo.node],
+      ['Jasmine', this.envInfo.jasmine, 'Platform', this.envInfo.platform],
+      ['Architecture', this.envInfo.arch, 'Process', String(this.envInfo.pid)],
+      ['Uptime', this.envInfo.uptime, 'Memory', `${this.envInfo.memory} heap`],
     ];
+    const labelWidth = 12;
+    const contentWidth = panelContentWidth(getMaxWidth());
+    const leftWidth = Math.max(...pairs.map(([, value]) => value.length));
+    const rightWidth = Math.max(...pairs.map(([, , , value]) => value.length));
+    const pairWidth = labelWidth * 2 + leftWidth + rightWidth + 4;
+
+    const lines: string[] = [];
+    if (pairWidth > contentWidth) {
+      for (const [leftLabel, leftValue, rightLabel, rightValue] of pairs) {
+        lines.push(this.factRow(leftLabel, leftValue), this.factRow(rightLabel, rightValue));
+      }
+    } else {
+      const symmetricWidth = Math.floor((contentWidth - labelWidth * 2 - 4) / 2);
+      const leftValueWidth =
+        symmetricWidth >= Math.max(leftWidth, rightWidth) ? symmetricWidth : leftWidth;
+      for (const [leftLabel, leftValue, rightLabel, rightValue] of pairs) {
+        lines.push(
+          `${leftLabel.padEnd(labelWidth)} ${leftValue.padEnd(leftValueWidth)}  ${rightLabel.padEnd(labelWidth)} ${rightValue}`,
+        );
+      }
+    }
+    lines.push(this.factRow('Directory', this.envInfo.cwd));
+
     this.print(renderTerminalPanel('ENVIRONMENT', lines, 'blue', this.showColors) + '\n');
     if (this.envInfo.userAgent) this.printUserAgentInfo(this.envInfo.userAgent);
   }
