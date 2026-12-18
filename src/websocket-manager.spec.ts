@@ -82,4 +82,69 @@ describe('WebSocketManager', () => {
 
     await manager.cleanup();
   });
+
+  it('treats suiteDone afterAll failures as an unsuccessful run', async () => {
+    const manager = new WebSocketManager(
+      { scanDir: async () => [] } as any,
+      { outDir: 'dist' } as any,
+      http.createServer(),
+      {
+        jasmineStarted() {},
+        suiteStarted() {},
+        specStarted() {},
+        specDone() {},
+        suiteDone() {},
+        jasmineDone() {},
+      },
+    );
+
+    const completion = new Promise<any>((resolve) => {
+      manager.once('testsCompleted', resolve);
+    });
+
+    (manager as any).handleWebSocketMessage({ type: 'jasmineStarted' });
+    (manager as any).handleWebSocketMessage({
+      type: 'suiteDone',
+      id: 'suite1',
+      failedExpectations: [{ message: 'afterAll teardown failed' }],
+    });
+    (manager as any).handleWebSocketMessage({
+      type: 'jasmineDone',
+      overallStatus: 'passed',
+      failedExpectations: [],
+    });
+
+    await expectAsync(completion).toBeResolvedTo(
+      jasmine.objectContaining({
+        success: false,
+        hasPending: false,
+      }),
+    );
+
+    await manager.cleanup();
+  });
+
+  it('handles malformed null or missing-data messages without throwing', async () => {
+    const userAgent = jasmine.createSpy('userAgent');
+    const manager = new WebSocketManager(
+      { scanDir: async () => [] } as any,
+      { outDir: 'dist' } as any,
+      http.createServer(),
+      {
+        userAgent,
+        jasmineStarted() {},
+        suiteStarted() {},
+        specStarted() {},
+        specDone() {},
+        suiteDone() {},
+        jasmineDone() {},
+      } as any,
+    );
+
+    expect(() => (manager as any).handleWebSocketMessage(null)).not.toThrow();
+    expect(() => (manager as any).handleWebSocketMessage({ type: 'userAgent' })).not.toThrow();
+    expect(userAgent).toHaveBeenCalledOnceWith(undefined, undefined, undefined);
+
+    await manager.cleanup();
+  });
 });

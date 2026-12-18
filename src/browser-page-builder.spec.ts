@@ -93,4 +93,21 @@ describe('BrowserPageBuilder', () => {
     expect(html).toContain('Validation');
   });
 
+  it('escapes HTML titles and script-breaking suite selectors', () => {
+    const builder = new BrowserPageBuilder({
+      ...config,
+      htmlOptions: {
+        title: 'Testify <"suite"> & more',
+        preludeModules: [],
+      },
+      selector: { suite: '</script><img src=x>' },
+    });
+
+    const html = builder.buildStatic(['forms.spec.mjs']);
+
+    expect(html).toContain('<title>Testify &lt;&quot;suite&quot;&gt; &amp; more</title>');
+    expect(html).toContain('\\u003c/script>\\u003cimg src=x>');
+    expect(html).not.toContain('const suiteSelector = "</script>');
+  });
+
 });

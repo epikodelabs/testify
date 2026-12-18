@@ -272,8 +272,17 @@ export class HttpServerManager {
         res.writeHead(403).end('Forbidden');
         return;
       }
-      let { pathname } = parse(req.url === '/' ? '/index.html' : req.url!, true);
-      const filePath = decodeURIComponent(pathname!);
+      const { pathname } = parse(req.url || '/', true);
+      const requestPath = pathname === '/' || !pathname ? '/index.html' : pathname;
+      let filePath: string;
+      try {
+        filePath = decodeURIComponent(requestPath);
+      } catch (error) {
+        logger.warn(`Rejected malformed request path "${requestPath}": ${error instanceof Error ? error.message : String(error)}`);
+        res.writeHead(400);
+        res.end('Bad request');
+        return;
+      }
 
       res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
       res.setHeader("Pragma", "no-cache");
@@ -360,6 +369,11 @@ export class HttpServerManager {
         res.writeHead(200, {
           'Content-Type': this.getContentType(ext),
         });
+        if (req.method === 'HEAD') {
+          stream.destroy();
+          res.end();
+          return;
+        }
         stream.pipe(res);
       });
     });
@@ -415,6 +429,7 @@ export class HttpServerManager {
       '.mjs': 'application/javascript',
       '.css': 'text/css',
       '.json': 'application/json',
+      '.map': 'application/json',
       '.png': 'image/png',
       '.jpg': 'image/jpeg',
       '.gif': 'image/gif',

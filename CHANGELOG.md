@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.0.63 - 2026-12-18
+
+### Added
+
+- Support `.test.ts`, `.test.js`, and `.test.mjs` spec filenames alongside `.spec.*`.
+- Write detailed run logs to timestamped `testify-<date>_<time>.log` files in `outDir`.
+
+### Changed
+
+- Run logs include discovered files, per-spec results, suppressed console output, warnings, and skipped specs; the summary links to the log.
+- Document shell output redirection in the README.
+- Environment panel values are right-aligned, collapse to one fact per line on narrow terminals, and format memory as `88MB`.
+
+### Fixed
+
+- Log HMR watcher and Node runner stop failures instead of leaving rejections unhandled.
+- Use deterministic sorting and safer regular expressions, and remove unused logging APIs.
+
 ## 1.0.62 - 2026-12-11
 
 ### Fixed

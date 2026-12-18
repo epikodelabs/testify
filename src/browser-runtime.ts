@@ -639,7 +639,7 @@ export function getBrowserRuntimeScript(
         return summarizeExecutionResults([]);
       }
 
-      return new Promise((resolve) => {
+      return new Promise((resolve, reject) => {
         isExecuting = true;
 
         inBrowserReporter.results = [];
@@ -656,7 +656,9 @@ export function getBrowserRuntimeScript(
 
         if (originalSpecFilter === null) {
           originalSpecFilter =
-            env.specFilter;
+            env.configuration?.().specFilter ??
+            env.specFilter ??
+            (() => true);
         }
 
         resetEnvironment();
@@ -677,6 +679,9 @@ export function getBrowserRuntimeScript(
 
         inBrowserReporter.jasmineDone =
           (result) => {
+            inBrowserReporter.jasmineDone =
+              originalDone;
+
             originalDone.call(
               inBrowserReporter,
               result,
@@ -691,12 +696,22 @@ export function getBrowserRuntimeScript(
                 },
               ),
             );
-
-            inBrowserReporter.jasmineDone =
-              originalDone;
           };
 
-        env.execute();
+        try {
+          env.execute();
+        } catch (error) {
+          inBrowserReporter.jasmineDone =
+            originalDone;
+          if (originalSpecFilter !== null) {
+            env.configure({
+              specFilter:
+                originalSpecFilter,
+            });
+          }
+          isExecuting = false;
+          reject(error);
+        }
       });
     }
 

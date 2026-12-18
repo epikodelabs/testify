@@ -161,6 +161,9 @@ describe('HMR path canonicalization', () => {
         if (event === 'ready') handler();
         return watcher;
       },
+      removeListener() {
+        return watcher;
+      },
     };
     spyOn<any>(manager, 'createWatcher').and.returnValue(watcher);
     spyOn<any>(manager, 'queueRebuild').and.returnValue(Promise.reject(new Error('rebuild boom')));

@@ -68,14 +68,20 @@ function parseArgs(argv: string[]): RunnerArgs | undefined {
   const help = args.includes('--help') || args.includes('-h');
   const command = args[0];
   const initLaunchConfig = args.includes('--init-launch-config') || command === 'init';
+  const hasFlag = (flag: string) => args.includes(flag);
   const specRaw = get('--spec');
+  const seedRaw = get('--seed');
+  const specMissingOrFlag = !specRaw || !specRaw.trim() || specRaw.startsWith('-');
+  const validSpecRaw = specMissingOrFlag ? undefined : specRaw;
 
   if (help) {
     return {
-      spec: specRaw ? norm(path.resolve(process.cwd(), specRaw)) : '',
-      random: args.includes('--random'),
-      stopOnFail: args.includes('--stop-on-fail'),
-      seed: get('--seed') ? Number(get('--seed')) : undefined,
+      spec: validSpecRaw ? norm(path.resolve(process.cwd(), validSpecRaw)) : '',
+      random: hasFlag('--random'),
+      stopOnFail: hasFlag('--stop-on-fail'),
+      seed: seedRaw !== undefined && seedRaw.trim() !== '' && Number.isFinite(Number(seedRaw))
+        ? Number(seedRaw)
+        : undefined,
       help: true,
       initLaunchConfig,
     };
@@ -91,16 +97,18 @@ function parseArgs(argv: string[]): RunnerArgs | undefined {
 
   if (initLaunchConfig) {
     return {
-      spec: specRaw ? norm(path.resolve(process.cwd(), specRaw)) : '',
-      random: args.includes('--random'),
-      stopOnFail: args.includes('--stop-on-fail'),
-      seed: get('--seed') ? Number(get('--seed')) : undefined,
+      spec: validSpecRaw ? norm(path.resolve(process.cwd(), validSpecRaw)) : '',
+      random: hasFlag('--random'),
+      stopOnFail: hasFlag('--stop-on-fail'),
+      seed: seedRaw !== undefined && seedRaw.trim() !== '' && Number.isFinite(Number(seedRaw))
+        ? Number(seedRaw)
+        : undefined,
       help: false,
       initLaunchConfig: true,
     };
   }
 
-  if (!specRaw) {
+  if (specMissingOrFlag) {
     logger.error(JasmineCLIMessages.missingSpecArg());
     logger.println('');
     printHelp();
@@ -115,18 +123,17 @@ function parseArgs(argv: string[]): RunnerArgs | undefined {
     return;
   }
 
-  const seedRaw = get('--seed');
-  if (seedRaw !== undefined && !Number.isFinite(Number(seedRaw))) {
-    logger.error(JasmineCLIMessages.invalidSeedValue(seedRaw!));
+  if (hasFlag('--seed') && (seedRaw === undefined || seedRaw.trim() === '' || !Number.isFinite(Number(seedRaw)))) {
+    logger.error(JasmineCLIMessages.invalidSeedValue(seedRaw ?? ''));
     process.exitCode = EXIT_CODES.INVALID_USAGE;
     return;
   }
 
   return {
     spec,
-    random: args.includes('--random'),
-    stopOnFail: args.includes('--stop-on-fail'),
-    seed: seedRaw ? Number(seedRaw) : undefined,
+    random: hasFlag('--random'),
+    stopOnFail: hasFlag('--stop-on-fail'),
+    seed: seedRaw !== undefined ? Number(seedRaw) : undefined,
     help: false,
     initLaunchConfig: false,
   };

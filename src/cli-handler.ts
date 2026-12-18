@@ -442,17 +442,23 @@ export class CLIHandler {
         setAnsiMode();
       }
 
+      const effectiveBrowser = (parsed.hasBrowserArg ? browserName : (config.browser || 'chrome')).toLowerCase();
+      if (watch && effectiveBrowser === 'node') {
+        logger.error(CLIMessages.watchIncompatibleFlags(['--browser node']));
+        return EXIT_CODES.INVALID_USAGE;
+      }
+
       config = {
         ...config,
         headless:
           headless ||
-          browserName === 'node'
+          effectiveBrowser === 'node'
             ? true
             : watch
               ? false
               : (config.headless || false),
         coverage: coverage ? true : (config.coverage || false),
-        browser: (parsed.hasBrowserArg ? browserName : (config.browser || 'chrome')).toLowerCase(),
+        browser: effectiveBrowser,
         // CLI contract: plain `testify` always performs a one-shot run.
         // Watch/HMR is opt-in through `--watch`; a stale `watch` value in
         // testify.json must not change the default CLI behavior.
