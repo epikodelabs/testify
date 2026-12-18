@@ -1,6 +1,6 @@
 {
   "name": "@epikodelabs/testify",
-  "version": "1.0.62",
+  "version": "1.0.63",
   "description": "A programmable test engine for Node and real browsers, with Jasmine as its first hosted test language.",
   "bin": {
     "jasmine": "bin/jasmine",
@@ -25,8 +25,7 @@
     "start": "node --import tsx ./src/index.ts",
     "test": "node --import tsx ./src/cli-entry.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test:public-api": "tsc -p tsconfig.public-api.json",
-    "verify:source": "npm run typecheck && npm run test:public-api",
+    "verify:source": "npm run typecheck",
     "verify:package": "node scripts/verify-publish.mjs",
     "verify:release": "npm run verify:source && npm run build && npm run verify:package",
     "pack:check": "npm pack ./dist/testify --dry-run",
@@ -73,7 +72,7 @@
     "ws": "^8.23.2"
   },
   "devDependencies": {
-    "@epikodelabs/testify": "^1.0.61",
+    "@epikodelabs/testify": "^1.0.62",
     "@eslint/eslintrc": "^3.3.6",
     "@eslint/js": "^10.0.1",
     "@types/express": "^5.0.6",

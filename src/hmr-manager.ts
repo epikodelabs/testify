@@ -522,10 +522,12 @@ export class HmrManager extends EventEmitter {
     // error before 'ready' must reject instead of hanging start() forever.
     await new Promise<void>((resolveReady, rejectReady) => {
       let settled = false;
+      const onStartupError = (error: unknown) => settle(() => rejectReady(error));
       const settle = (settleFn: () => void) => {
         if (settled) return;
         settled = true;
         this.cancelReady = null;
+        watcher.removeListener('error', onStartupError);
         settleFn();
       };
       this.cancelReady = () => settle(() => rejectReady(new Error('HMR startup cancelled during cleanup')));
@@ -535,7 +537,7 @@ export class HmrManager extends EventEmitter {
         this.emit('hmr:ready');
         settle(resolveReady);
       });
-      watcher.on('error', (error: unknown) => settle(() => rejectReady(error)));
+      watcher.on('error', onStartupError);
     });
   }
 
@@ -617,7 +619,10 @@ export class HmrManager extends EventEmitter {
       this.reverseDependencyGraph.delete(filePath);
 
       for (const deps of this.dependencyGraph.values()) deps.delete(filePath);
-      for (const dep of this.reverseDependencyGraph.values()) dep.delete(filePath);
+      for (const [depKey, dep] of this.reverseDependencyGraph) {
+        dep.delete(filePath);
+        if (dep.size === 0) this.reverseDependencyGraph.delete(depKey);
+      }
 
       const fileType = this.isTestFile(filePath) ? 'test' : 
                       this.isSourceFile(filePath) ? 'source' : 'unknown';
@@ -680,8 +685,8 @@ export class HmrManager extends EventEmitter {
       // primaryTestDir is canonicalized (lowercased on win32) by
       // normalizedAbsolutePath, so classify through the same helper instead
       // of comparing raw casing.
-      const dirType = this.normalizedAbsolutePath(dirPath).startsWith(this.primaryTestDir) ? 'test': 'source';
-      const output = norm(dirPath.startsWith(this.primaryTestDir) ? path.relative(this.primaryTestDir, dirPath) : path.relative(this.primarySrcDir, dirPath));
+      const dirType = this.isWithinDirectory(this.normalizedAbsolutePath(dirPath), this.primaryTestDir) ? 'test' : 'source';
+      const output = norm(dirType === 'test' ? path.relative(this.primaryTestDir, dirPath) : path.relative(this.primarySrcDir, dirPath));
       logger.println(HmrMessages.directoryAdded(capitalize(dirType), output));
       
       const defaultExtensions = this.fileFilter.extensions!.join(',');
@@ -719,13 +724,16 @@ export class HmrManager extends EventEmitter {
       // normalizedAbsolutePath, so classify through the same helper instead
       // of comparing raw casing.
       const normalizedDirPath = this.normalizedAbsolutePath(dirPath);
-      const dirType = normalizedDirPath.startsWith(this.primaryTestDir) ? 'test': 'source';
+      const dirType = this.isWithinDirectory(normalizedDirPath, this.primaryTestDir) ? 'test' : 'source';
       const output = norm(dirType === 'test' ? path.relative(this.primaryTestDir, dirPath) : path.relative(this.primarySrcDir, dirPath));
       logger.println(HmrMessages.directoryRemoved(capitalize(dirType), output));
 
       // Tracked paths are forward-slash normalized; path.sep on Windows is
-      // '\', so the old dirPath + path.sep prefix never matched anything.
-      const removedFiles = this.allFiles.filter(f => f.startsWith(`${dirPath}/`) || f === dirPath);
+      // '\', so compare via normalized isWithinDirectory instead.
+      const removedFiles = this.allFiles.filter(f =>
+        this.isWithinDirectory(this.normalizedAbsolutePath(f), normalizedDirPath),
+      );
+      const removedSet = new Set(removedFiles);
       const affectedFiles = new Set<string>();
 
       // ✅ Remove all files in directory from rebuild queues to prevent build errors
@@ -755,17 +763,20 @@ export class HmrManager extends EventEmitter {
         this.reverseDependencyGraph.delete(file);
 
         for (const deps of this.dependencyGraph.values()) deps.delete(file);
-        for (const dep of this.reverseDependencyGraph.values()) dep.delete(file);
+        for (const [depKey, dep] of this.reverseDependencyGraph) {
+          dep.delete(file);
+          if (dep.size === 0) this.reverseDependencyGraph.delete(depKey);
+        }
       }
       
       // Remove all files at once (more efficient)
-      this.allFiles = this.allFiles.filter(f => !removedFiles.includes(f));
+      this.allFiles = this.allFiles.filter(f => !removedSet.has(f));
 
       // Determine strategy based on what was removed
       const strategy = this.determineUpdateStrategy(removedFiles, 'unlinkDir');
       this.viteConfigBuilder.removeMultipleFromInputMap(removedFiles);
     
-      if (strategy.type === 'full-reload') {
+      if (strategy.type === 'full-reload' && removedFiles.length > 0) {
         this.emit('hmr:update', {
           type: strategy.type,
           path: this.fileDiscovery.getOutputName(removedFiles[0]),
@@ -963,6 +974,16 @@ export class HmrManager extends EventEmitter {
 
         // Only spec entries have stable output names. Source modules are
         // dependency chunks and must never be addressed as HMR entries.
+        const strategy = this.determineUpdateStrategy(
+          directChangedFiles,
+          'change',
+        );
+        const affectedTests = Array.from(new Set(
+          directChangedFiles
+            .filter((changedFile) => this.isSourceFile(changedFile))
+            .flatMap((changedFile) => this.getAffectedTests(changedFile)),
+        ));
+
         for (
           const file of
           validTestFiles
@@ -987,27 +1008,6 @@ export class HmrManager extends EventEmitter {
                 outputPath,
                 'utf-8',
               );
-
-            const strategy =
-              this.determineUpdateStrategy(
-                directChangedFiles,
-                'change',
-              );
-
-            const affectedTests =
-              directChangedFiles
-                .filter(
-                  (changedFile) =>
-                    this.isSourceFile(
-                      changedFile,
-                    ),
-                )
-                .flatMap(
-                  (changedFile) =>
-                    this.getAffectedTests(
-                      changedFile,
-                    ),
-                );
 
             this.emit(
               'hmr:update',

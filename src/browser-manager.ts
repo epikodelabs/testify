@@ -203,7 +203,7 @@ export class BrowserManager {
       page.on('console', (msg: PlayWright.ConsoleMessage) => {
         const text = msg.text();
         const type = msg.type();
-        if (text.match(/error|failed/i)) {
+        if (/error|failed/i.test(text)) {
           if (type === 'error') logger.error(BrowserMessages.browserConsoleError(text));
           else if (type === 'warning') logger.warn(BrowserMessages.browserConsoleWarn(text));
         }
@@ -367,7 +367,6 @@ export class BrowserManager {
       await page.goto(url);
 
       // Handle browser close event (keep handler sync to avoid unhandled rejections)
-      const exitOnClose = options?.exitOnClose !== false;
       page.on('close', () => {
         Promise.resolve(onBrowserClose?.()).then(() => {
           // The caller is responsible for process exit; do not kill the process here.
