@@ -1,12 +1,15 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NodeCliExecution } from './node-cli-execution';
+import { configurePreparationLog } from './preparation-log';
 
 describe('Node CLI execution', () => {
   it('forwards reporter events while suppressing native and inherited terminal output', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'testify-child-output-'));
     const file = join(directory, 'runner.mjs');
+    const logPath = join(directory, 'testify.log');
+    configurePreparationLog(logPath);
     try {
       await writeFile(file, `
         import { writeSync } from 'node:fs';
@@ -40,7 +43,12 @@ describe('Node CLI execution', () => {
       expect(reporter.specDone).toHaveBeenCalledBefore(reporter.jasmineDone);
       expect(stdout).not.toHaveBeenCalled();
       expect(stderr).not.toHaveBeenCalled();
+      const log = await readFile(logPath, 'utf8');
+      expect(log).toContain('CONSOLE OUTPUT');
+      expect(log).toContain('native output');
+      expect(log).toContain('inherited output');
     } finally {
+      configurePreparationLog(null);
       await rm(directory, { recursive: true, force: true });
     }
   });

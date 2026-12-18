@@ -159,12 +159,75 @@ describe('ConsoleReporter output sink', () => {
       expect(output).not.toContain('specs skipped');
       expect(output).toContain('2 × Waiting for fixture data');
       expect(output).toContain('Details:');
+      expect(output).toContain('Log:');
       expect(output).not.toContain('suite first pending');
 
       const log = fs.readFileSync(logPath, 'utf8');
       expect(log).toContain('suite first pending');
       expect(log).toContain('suite second pending');
       expect(log).toContain('Waiting for fixture data');
+    } finally {
+      configurePreparationLog(null);
+      fs.rmSync(logDir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps environment facts on one line in narrow terminals', () => {
+    const originalColumns = Object.getOwnPropertyDescriptor(process.stdout, 'columns');
+    Object.defineProperty(process.stdout, 'columns', { value: 50, configurable: true });
+    try {
+      const messages: string[] = [];
+      const reporter = new ConsoleReporter({
+        showColors: false,
+        print: (...args) => messages.push(args.join('')),
+      });
+      reporter.jasmineStarted({ totalSpecsDefined: 1 });
+      reporter.specDone({
+        id: 'spec1',
+        description: 'passes',
+        fullName: 'suite passes',
+        status: 'passed',
+      });
+      reporter.jasmineDone({ overallStatus: 'passed', totalTime: 10 });
+
+      const nodeRow = messages
+        .join('')
+        .split('\n')
+        .find((line) => line.includes('Node.js'));
+      expect(nodeRow).toBeDefined();
+      expect(nodeRow).toContain(process.version);
+    } finally {
+      if (originalColumns) Object.defineProperty(process.stdout, 'columns', originalColumns);
+      else delete (process.stdout as { columns?: number }).columns;
+    }
+  });
+
+  it('logs per-spec results that the console summary does not display', () => {
+    const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-log-'));
+    const logPath = path.join(logDir, 'testify.log');
+    configurePreparationLog(logPath);
+
+    try {
+      const messages: string[] = [];
+      const reporter = new ConsoleReporter({
+        showColors: false,
+        print: (...args) => messages.push(args.join('')),
+      });
+
+      reporter.jasmineStarted({ totalSpecsDefined: 1 });
+      reporter.specDone({
+        id: 'spec1',
+        description: 'passes',
+        fullName: 'suite passes',
+        status: 'passed',
+        duration: 12,
+      });
+      reporter.jasmineDone({ overallStatus: 'passed', totalTime: 10 });
+
+      expect(messages.join('')).toContain('Log:');
+      const log = fs.readFileSync(logPath, 'utf8');
+      expect(log).toContain('SPEC RESULTS');
+      expect(log).toContain('[passed] suite passes (12ms)');
     } finally {
       configurePreparationLog(null);
       fs.rmSync(logDir, { recursive: true, force: true });
