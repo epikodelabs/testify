@@ -286,6 +286,31 @@ This is useful when you want to debug one test file directly without running the
 
 Skipped tests do not make a run fail. Coverage diagnostics do not change the test result; a missing completion message is an infrastructure error (`4`).
 
+### Redirecting output to a file
+
+Use your shell's redirection syntax to save console output:
+
+```bash
+# Save stdout and stderr to a file (Bash, zsh, sh)
+npx testify > testify-output.log 2>&1
+
+# Append to an existing file
+npx testify --browser node >> testify-output.log 2>&1
+
+# Show output and save it at the same time
+npx testify --browser node 2>&1 | tee testify-output.log
+```
+
+In PowerShell:
+
+```powershell
+npx testify *> testify-output.log
+```
+
+Set `NO_COLOR=1` if you want plain text without ANSI styling.
+
+Testify also writes detailed diagnostics that are not shown in the console — discovered files, per-spec results, suppressed console output, warnings, and skipped-spec details — to a timestamped `testify-<date>_<time>.log` file in `outDir`.
+
 ## CI Example
 
 A CI pipeline can run fast Node.js tests first and then execute the browser suite with coverage:
