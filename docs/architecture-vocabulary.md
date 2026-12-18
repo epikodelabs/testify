@@ -40,9 +40,7 @@ tests()
 filter()
 slice()
 add() / subtract() / intersect() / not()
-passed(result)
-failed(result)
-unresolved(result)
+where(result, 'passed' | 'failed' | 'unresolved')
 shard
 partition
 ```
@@ -66,7 +64,7 @@ pending
 duration
 ```
 
-Execution outcomes remain Result data; Plan may derive `passed(result)`, `failed(result)`, and `unresolved(result)` subsets without creating a second execution model.
+Execution outcomes remain Result data; Plan may derive `where(result, 'passed' | 'failed' | 'unresolved')` subsets without creating a second execution model.
 
 ### Catalog
 
