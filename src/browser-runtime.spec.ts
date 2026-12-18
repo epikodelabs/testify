@@ -78,6 +78,12 @@ describe('Browser runtime', () => {
     );
   });
 
+  it('reads specFilter from Jasmine configuration and cleans up if execute throws', () => {
+    expect(source).toContain('env.configuration?.().specFilter');
+    expect(source).toContain('env.execute();');
+    expect(source).toContain('reject(error);');
+  });
+
   it('generates syntactically valid browser JavaScript', () => {
     expect(
       () => new Function(source),
