@@ -140,9 +140,9 @@ function normalizeFileSelectorValue(value: string): string {
     .replace(/\\/g, '/')
     .replace(/^\.\//, '')
     .replace(/\.(?:[cm]?[jt]sx?)$/i, '')
-    // `--file myspec` should match `myspec.spec.ts`: `.spec` is part of the
-    // test-file convention, not of the selector.
-    .replace(/\.spec$/i, '');
+    // `--file myspec` should match `myspec.spec.ts` or `myspec.test.ts`:
+    // `.spec`/`.test` is part of the test-file convention, not of the selector.
+    .replace(/\.(?:spec|test)$/i, '');
 
   return isCaseInsensitiveFileSystem()
     ? normalized.toLowerCase()

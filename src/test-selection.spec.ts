@@ -91,6 +91,15 @@ describe('TestSelector', () => {
     ).toEqual(['spec2']);
   });
 
+  it('matches a .test.ts selector against the built .spec.mjs catalog file', () => {
+    expect(
+      resolveTestSelector(catalog, { file: 'bindings.test.ts' }),
+    ).toEqual(['spec2']);
+    expect(
+      resolveTestSelector(catalog, { file: 'bindings' }),
+    ).toEqual(['spec2']);
+  });
+
   it('matches file selectors case-insensitively on Windows', () => {
     if (process.platform !== 'win32') return;
     expect(

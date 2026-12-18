@@ -315,7 +315,7 @@ jobs:
 |---------|------------------|
 | Browser executable is unavailable | Run `npx playwright install` |
 | Configured port is already in use | Select another port with `--port` |
-| No tests are discovered | Check test directories, `.spec.ts` filenames, and exclude patterns |
+| No tests are discovered | Check test directories, `.spec.ts`/`.test.ts` filenames, and exclude patterns |
 | TypeScript imports fail | Verify that the active TypeScript project resolves the imports |
 | Watch mode does not start | Use headed browser mode without `--headless`, `--coverage`, or `--browser node` |
 | Coverage is not generated | Run with `--coverage` and without `--watch` |

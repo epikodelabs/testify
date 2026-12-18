@@ -31,7 +31,7 @@ const ERROR_HINT_RULES: readonly ErrorHintRule[] = [
   },
   {
     pattern: /failed to discover (?:source and )?(?:test )?files/i,
-    hint: 'Check testDirs in testify.json and that specs use the *.spec.ts naming convention',
+    hint: 'Check testDirs in testify.json and that specs use the *.spec.ts or *.test.ts naming convention',
   },
   {
     pattern: /(?:preprocessing|build) failed/i,

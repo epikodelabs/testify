@@ -7,7 +7,7 @@ import picomatch from 'picomatch';
 import { InlineConfig, type Plugin } from 'vite';
 import type { WarningHandlerWithDefault } from 'rollup';
 import { ViteJasmineConfig } from './vite-jasmine-config';
-import { norm } from './utils';
+import { norm, splitTestFileName } from './utils';
 import JSONCleaner from './json-cleaner';
 import { logger } from './logger';
 import { ViteConfigMessages } from './log-messages';
@@ -218,7 +218,7 @@ export class ViteConfigBuilder {
     if (!['.ts', '.js', '.mjs'].includes(ext)) return false;
     if (file.endsWith('.d.ts')) return false;
 
-    const isTestFile = /\.spec\.|\.test\./.test(file);
+    const isTestFile = /\.(?:spec|test)\./i.test(file);
     return isTest ? isTestFile : !isTestFile;
   }
 
@@ -302,10 +302,7 @@ export class ViteConfigBuilder {
     const relativePath = path.relative(base, normalizedPath);
     const relativeNormalized = norm(relativePath);
     const relativeWithoutExt = relativeNormalized.replace(/\.(ts|js|mjs)$/, '');
-    const isSpecFile = relativeWithoutExt.endsWith('.spec');
-    const stemPath = isSpecFile
-      ? relativeWithoutExt.slice(0, -'.spec'.length)
-      : relativeWithoutExt;
+    const { isTestFile: isSpecFile, stemPath } = splitTestFileName(relativeWithoutExt);
 
     const sanitizeSegment = (segment: string) => {
       if (segment === '..') return 'up';

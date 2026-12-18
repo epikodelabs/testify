@@ -36,6 +36,13 @@ describe('Spec file selection', () => {
     expect(resolveSpecFiles(files, 'login')).toEqual(files);
   });
 
+  it('matches .test files and stems that omit the .test segment', () => {
+    const testFiles = ['src/admin/login.test.ts', 'src/forms/login.test.ts'].map(file => path.resolve(file));
+    expect(findSpecFileMatches(testFiles, 'src/admin/login.test.ts')).toEqual([testFiles[0]]);
+    expect(findSpecFileMatches(testFiles, 'src/admin/login')).toEqual([testFiles[0]]);
+    expect(resolveSpecFiles(testFiles, 'login')).toEqual(testFiles);
+  });
+
   it('runs every file with the requested basename in a stable order', () => {
     expect(resolveSpecFiles([files[1], files[0], files[1]], 'login.spec.ts')).toEqual(files);
     expect(resolveSpecFiles([files[0]], 'login.spec.ts')).toEqual([files[0]]);

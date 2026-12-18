@@ -1,7 +1,7 @@
 import { glob } from "glob";
 import { parseSync, Visitor, type ESTree } from "vite";
 import { ViteJasmineConfig } from "./vite-jasmine-config";
-import { norm } from "./utils";
+import { norm, splitTestFileName } from "./utils";
 import * as fs from "fs/promises";
 import { existsSync, statSync } from "fs";
 import * as path from "path";
@@ -85,7 +85,7 @@ export class FileDiscoveryService {
 
   async discoverAllSources(): Promise<{ srcFiles: string[]; specFiles: string[] }> {
     try {
-      const defaultSrcExclude = ["**/node_modules/**", "**/*.spec.*"];
+      const defaultSrcExclude = ["**/node_modules/**", "**/*.spec.*", "**/*.test.*"];
       const defaultTestExclude = ["**/node_modules/**"];
       const sharedExclude = this.config.exclude ?? [];
 
@@ -102,7 +102,7 @@ export class FileDiscoveryService {
       const specFiles: string[] = [];
       for (const inc of testDirs) {
         const exclude = [...defaultTestExclude, ...sharedExclude];
-        const files = await this.scanDir(norm(inc), '/**/*.spec.{ts,js,mjs}', exclude);
+        const files = await this.scanDir(norm(inc), '/**/*.{spec,test}.{ts,js,mjs}', exclude);
         specFiles.push(...files);
       }
 
@@ -592,10 +592,7 @@ export class FileDiscoveryService {
     const relativePath = path.relative(base, normalizedPath);
     const relativeNormalized = norm(relativePath);
     const relativeWithoutExt = relativeNormalized.replace(/\.(ts|js|mjs)$/, '');
-    const isSpecFile = relativeWithoutExt.endsWith('.spec');
-    const stemPath = isSpecFile
-      ? relativeWithoutExt.slice(0, -'.spec'.length)
-      : relativeWithoutExt;
+    const { isTestFile: isSpecFile, stemPath } = splitTestFileName(relativeWithoutExt);
 
     const sanitizeSegment = (segment: string) => {
       if (segment === '..') return 'up';

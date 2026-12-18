@@ -3,6 +3,13 @@ import { ANSI_FULL_REGEX } from './ansi-constants';
 export { ANSI_FULL_REGEX };
 
 export const norm = (p: string) => p.replace(/\\/g, '/');
+
+export function splitTestFileName(relativeWithoutExt: string): { isTestFile: boolean; stemPath: string } {
+  const suffix = relativeWithoutExt.match(/\.(?:spec|test)$/);
+  return suffix
+    ? { isTestFile: true, stemPath: relativeWithoutExt.slice(0, -suffix[0].length) }
+    : { isTestFile: false, stemPath: relativeWithoutExt };
+}
 export const capitalize = (p?: string | null): string => {
   if (!p) return '';
   return p.charAt(0).toUpperCase() + p.slice(1);
