@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import type { ExecutionResult } from './execution-result';
 import type { TestSelector } from './test-selection';
+import { appendLogText } from './preparation-log';
 
 const reporterEvents = [
   'setCatalog', 'jasmineStarted', 'suiteStarted', 'specStarted',
@@ -69,8 +70,10 @@ export class NodeCliExecution {
     });
     this.child = child;
     const output: Array<{ stream: NodeJS.WriteStream; chunk: Buffer }> = [];
+    const hiddenOutput: string[] = [];
     child.stdout!.on('data', (chunk: Buffer) => {
-      if (!options.suppressConsoleLogs) output.push({ stream: process.stdout, chunk });
+      if (options.suppressConsoleLogs) hiddenOutput.push(chunk.toString());
+      else output.push({ stream: process.stdout, chunk });
     });
     child.stderr!.on('data', (chunk: Buffer) => {
       output.push({ stream: process.stderr, chunk });
@@ -103,6 +106,13 @@ export class NodeCliExecution {
         if (this.child === child) this.child = undefined;
         if (!options.suppressConsoleLogs || !completion) {
           for (const { stream, chunk } of output) stream.write(chunk);
+        } else {
+          // The terminal hides child output while suppressing console logs;
+          // keep it in the run log instead of discarding it.
+          for (const { chunk } of output) hiddenOutput.push(chunk.toString());
+        }
+        if (hiddenOutput.length > 0) {
+          appendLogText('CONSOLE OUTPUT', hiddenOutput.join(''));
         }
         if (failure) reject(failure);
         else if (completion && code === 0) resolve(completion);

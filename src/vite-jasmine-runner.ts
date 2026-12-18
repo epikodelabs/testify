@@ -24,7 +24,13 @@ import { ExitCodeError, EXIT_CODES } from './exit-codes';
 import { getExecutionExitCode } from './cli-result-adapter';
 import { resolveSpecFiles } from './spec-file-selection';
 import { installConsoleCapture } from './console-capture';
-import { configurePreparationLog } from './preparation-log';
+import {
+  appendLogText,
+  appendPreparationDetails,
+  configurePreparationLog,
+  createPreparationLogFileName,
+  getPreparationLogFilePath,
+} from './preparation-log';
 
 const { build: viteBuild } = await import('vite');
 
@@ -114,7 +120,7 @@ export class ViteJasmineRunner extends EventEmitter {
 
   private beginPreparation(): void {
     configurePreparationLog(
-      path.resolve(this.config.outDir, '..', 'testify.log'),
+      path.resolve(this.config.outDir, createPreparationLogFileName()),
     );
     logger.preparationStart(
       this.config.headless ? RunnerMessages.startingHeadless() : RunnerMessages.startingServer(),
@@ -129,19 +135,31 @@ export class ViteJasmineRunner extends EventEmitter {
 
   private cleanOutputDirectory(): void {
     const outDir = path.resolve(this.config.outDir);
+    const preservedEntries = new Set<string>();
+
     const lockFilePath =
       this.config.lockFilePath
         ? path.resolve(this.config.lockFilePath)
         : null;
+    if (lockFilePath && path.dirname(lockFilePath) === outDir) {
+      preservedEntries.add(path.basename(lockFilePath));
+    }
 
-    if (!lockFilePath || path.dirname(lockFilePath) !== outDir) {
+    const logFilePath = getPreparationLogFilePath();
+    if (logFilePath && path.dirname(logFilePath) === outDir) {
+      preservedEntries.add(path.basename(logFilePath));
+    }
+
+    if (preservedEntries.size === 0) {
       fs.rmSync(outDir, { recursive: true, force: true });
       return;
     }
 
-    const lockFileName = path.basename(lockFilePath);
     for (const entry of fs.readdirSync(outDir)) {
-      if (entry === lockFileName) {
+      if (
+        preservedEntries.has(entry) ||
+        /^testify-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}-\d{3}\.log$/.test(entry)
+      ) {
         continue;
       }
 
@@ -333,6 +351,19 @@ export class ViteJasmineRunner extends EventEmitter {
         'DISCOVER',
         RunnerMessages.discoveringTestFiles(specFiles.length, srcFiles.length),
         true,
+      );
+
+      // Console only shows discovery counts; keep the concrete file lists in
+      // the run log for diagnostics.
+      const displayPath = (file: string) =>
+        norm(path.relative(process.cwd(), file)) || file;
+      appendPreparationDetails(
+        'DISCOVERED SPEC FILES',
+        [...specFiles].sort((a, b) => a.localeCompare(b)).map(displayPath),
+      );
+      appendPreparationDetails(
+        'DISCOVERED SOURCE FILES',
+        [...srcFiles].sort((a, b) => a.localeCompare(b)).map(displayPath),
       );
 
       const entryFiles = [...srcFiles, ...specFiles];
@@ -763,7 +794,7 @@ export class ViteJasmineRunner extends EventEmitter {
     // is cursor-redrawn: interleaved writes (for example the Angular dev-mode
     // banner printed by the specs themselves) desynchronize the redraw and
     // stack duplicate table rows. Buffer it and flush after the table closes.
-    const capture = installConsoleCapture({ suppress: this.config.suppressConsoleLogs });
+    const capture = installConsoleCapture();
     try {
       const result =
         await runNodeCli(this.nodeTestRunner, { handleSignals: false, setProcessExitCode: false });
@@ -782,8 +813,12 @@ export class ViteJasmineRunner extends EventEmitter {
       const lines = capture.flush();
       // Plain lines, not logger panels: this is the specs' own console
       // output, and the result table has already closed.
-      if (!this.aborting) {
-        for (const line of lines) process.stdout.write(`${line}\n`);
+      if (lines.length > 0) {
+        if (this.config.suppressConsoleLogs || this.aborting) {
+          appendLogText('CONSOLE OUTPUT', lines.join('\n'));
+        } else {
+          for (const line of lines) process.stdout.write(`${line}\n`);
+        }
       }
       capture.restore();
     }
