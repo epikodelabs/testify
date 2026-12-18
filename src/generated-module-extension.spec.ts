@@ -104,5 +104,13 @@ describe('generated module extension', () => {
     ).toMatch(
       /__[\da-f]{8}\.spec\.mjs$/,
     );
+
+    expect(
+      discovery.getOutputName(
+        './tests/example.test.ts',
+      ),
+    ).toMatch(
+      /__[\da-f]{8}\.spec\.mjs$/,
+    );
   });
 });
