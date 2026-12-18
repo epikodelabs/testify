@@ -202,6 +202,35 @@ describe('ConsoleReporter output sink', () => {
     }
   });
 
+  it('spreads paired environment columns across the panel with right-aligned values', () => {
+    const messages: string[] = [];
+    const reporter = new ConsoleReporter({
+      showColors: false,
+      print: (...args) => messages.push(args.join('')),
+    });
+    reporter.jasmineStarted({ totalSpecsDefined: 1 });
+    reporter.specDone({
+      id: 'spec1',
+      description: 'passes',
+      fullName: 'suite passes',
+      status: 'passed',
+    });
+    reporter.jasmineDone({ overallStatus: 'passed', totalTime: 10 });
+
+    const rows = messages
+      .join('')
+      .split('\n')
+      .filter((line) => /^\| (Testify|Jasmine|Architecture|Uptime)\b/.test(line));
+    expect(rows).toHaveSize(4);
+    for (const row of rows) {
+      // The right-hand value reaches the panel border.
+      expect(row[row.length - 3]).not.toBe(' ');
+    }
+    const nodeVersionRow = rows[0]!;
+    expect(nodeVersionRow).toContain(process.version);
+    expect(nodeVersionRow).toContain(`Node.js`);
+  });
+
   it('logs per-spec results that the console summary does not display', () => {
     const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-log-'));
     const logPath = path.join(logDir, 'testify.log');

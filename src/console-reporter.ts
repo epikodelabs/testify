@@ -1776,7 +1776,10 @@ export class ConsoleReporter {
       ['Uptime', this.envInfo.uptime, 'Memory', `${this.envInfo.memory} heap`],
     ];
     const labelWidth = 12;
-    const contentWidth = panelContentWidth(getMaxWidth());
+    const rich = this.showColors && supportsColor();
+    const contentWidth = rich
+      ? panelContentWidth(getMaxWidth())
+      : Math.max(1, getMaxWidth() - 7);
     const leftWidth = Math.max(...pairs.map(([, value]) => value.length));
     const rightWidth = Math.max(...pairs.map(([, , , value]) => value.length));
     const pairWidth = labelWidth * 2 + leftWidth + rightWidth + 4;
@@ -1791,9 +1794,12 @@ export class ConsoleReporter {
         );
       }
     } else {
+      const extra = contentWidth - pairWidth;
+      const leftValueWidth = leftWidth + Math.floor(extra / 2);
+      const rightValueWidth = rightWidth + Math.ceil(extra / 2);
       for (const [leftLabel, leftValue, rightLabel, rightValue] of pairs) {
         lines.push(
-          `${leftLabel.padEnd(labelWidth)} ${leftValue.padStart(leftWidth)}  ${rightLabel.padEnd(labelWidth)} ${rightValue.padStart(rightWidth)}`,
+          `${leftLabel.padEnd(labelWidth)} ${leftValue.padStart(leftValueWidth)}  ${rightLabel.padEnd(labelWidth)} ${rightValue.padStart(rightValueWidth)}`,
         );
       }
     }
