@@ -118,7 +118,7 @@ describe('Logger preparation pipeline', () => {
       expect(card).toContain('excluded-39.ts');
       // The abandoned live frame was erased and exactly one complete card was
       // printed at the flush boundary — no stacked duplicate frames.
-      expect((card.match(/PREPARING TEST ENVIRONMENT/g) ?? []).length).toBe(1);
+      expect(card.match(/PREPARING TEST ENVIRONMENT/g) ?? []).toHaveSize(1);
     } finally {
       (globalThis as any).__testifySuppressLogs = previousSuppression;
       if (originalNoColor === undefined) delete process.env.NO_COLOR;
@@ -136,6 +136,7 @@ describe('Logger preparation pipeline', () => {
 
   it('keeps preparation warning details in the log and prints only the headline', () => {
     const originalIsTTY = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
+    const originalColumns = Object.getOwnPropertyDescriptor(process.stdout, 'columns');
     const originalWrite = Object.getOwnPropertyDescriptor(process.stdout, 'write');
     const previousSuppression = (globalThis as any).__testifySuppressLogs;
     const originalNoColor = process.env.NO_COLOR;
@@ -144,6 +145,7 @@ describe('Logger preparation pipeline', () => {
     const logPath = path.join(logDir, 'testify.log');
 
     Object.defineProperty(process.stdout, 'isTTY', { value: false, configurable: true });
+    Object.defineProperty(process.stdout, 'columns', { value: 200, configurable: true });
     Object.defineProperty(process.stdout, 'write', {
       value: ((chunk: unknown) => { writes.push(String(chunk)); return true; }),
       configurable: true,
@@ -183,6 +185,8 @@ describe('Logger preparation pipeline', () => {
       else delete (process.stdout as { write?: unknown }).write;
       if (originalIsTTY) Object.defineProperty(process.stdout, 'isTTY', originalIsTTY);
       else delete (process.stdout as { isTTY?: boolean }).isTTY;
+      if (originalColumns) Object.defineProperty(process.stdout, 'columns', originalColumns);
+      else delete (process.stdout as { columns?: number }).columns;
     }
   });
 
@@ -303,7 +307,7 @@ describe('Logger preparation pipeline', () => {
       { label: 'RUNNER', message: 'Prepare in-process test runner' },
       { label: 'EXECUTE', message: 'Start Node test session' },
     ]);
-    expect(internal.preparationDiagnostics.length).toBe(2);
+    expect(internal.preparationDiagnostics).toHaveSize(2);
 
     logger.preparationStep('RUNNER', 'Generating runner...');
     logger.error('%error% Runner generation failed.');
@@ -423,7 +427,7 @@ describe('Logger preparation failure signaling', () => {
     logger.error('%error% Build failed: Error: boom\n    at foo (bar.ts:1:1)');
     logger.error('%error% Failed to start test runner: Error: boom\n    at foo (bar.ts:1:1)');
 
-    expect(internal.preparationDiagnostics.length).toBe(1);
+    expect(internal.preparationDiagnostics).toHaveSize(1);
     expect(internal.preparationDiagnostics[0].message).toContain('Preprocessing failed');
   });
 
