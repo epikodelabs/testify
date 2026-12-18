@@ -2,6 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { HmrManager } from './hmr-manager';
+import { logger } from './logger';
 import { norm } from './utils';
 
 /**
@@ -143,5 +144,50 @@ describe('HMR path canonicalization', () => {
 
     expect(queueRebuild).toHaveBeenCalledOnceWith(norm(spec), 'add');
     expect(updates).not.toHaveBeenCalled();
+  });
+
+  it('logs watcher handler failures and ignores filtered watcher events', async () => {
+    const manager = createManager();
+    spyOn<any>(manager, 'initializeTrackedFiles').and.resolveTo();
+    spyOn<any>(manager, 'buildDependencyGraph').and.resolveTo();
+
+    const handlers = new Map<string, (value: string) => void>();
+    const watcher = {
+      on(event: string, handler: (value: string) => void) {
+        handlers.set(event, handler);
+        return watcher;
+      },
+      once(event: string, handler: () => void) {
+        if (event === 'ready') handler();
+        return watcher;
+      },
+    };
+    spyOn<any>(manager, 'createWatcher').and.returnValue(watcher);
+    spyOn<any>(manager, 'queueRebuild').and.returnValue(Promise.reject(new Error('rebuild boom')));
+    spyOn<any>(manager, 'handleFileAdd').and.returnValue(Promise.reject(new Error('add boom')));
+    spyOn<any>(manager, 'handleFileRemove').and.returnValue(Promise.reject(new Error('remove boom')));
+    const errorSpy = spyOn(logger, 'error');
+
+    await manager.start();
+
+    handlers.get('change')!('src/shared.ts');
+    handlers.get('add')!('src/shared.ts');
+    handlers.get('unlink')!('src/shared.ts');
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(errorSpy).toHaveBeenCalledTimes(3);
+    expect(errorSpy.calls.argsFor(0)[0]).toContain('rebuild boom');
+    expect(errorSpy.calls.argsFor(1)[0]).toContain('add boom');
+    expect(errorSpy.calls.argsFor(2)[0]).toContain('remove boom');
+
+    errorSpy.calls.reset();
+    const ignored = path.join(tempRoot, 'node_modules', 'ignored.ts');
+    handlers.get('change')!(ignored);
+    handlers.get('add')!(ignored);
+    handlers.get('unlink')!(ignored);
+    await Promise.resolve();
+
+    expect(errorSpy).not.toHaveBeenCalled();
   });
 });

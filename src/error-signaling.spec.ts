@@ -272,6 +272,23 @@ describe('Error signaling boundaries', () => {
     expect(runner.finishResolve).toBeNull();
   });
 
+  it('logs a rejected stop during abort without breaking abort', async () => {
+    const runner = Object.create(ViteJasmineRunner.prototype) as any;
+    runner.consoleReporter = { hasCompletedRun: () => true };
+    runner.browserManager = { abort: jasmine.createSpy('abort') };
+    runner.nodeTestRunner = {
+      stop: jasmine.createSpy('stop').and.rejectWith(new Error('stop failed')),
+    };
+
+    expect(runner.abort('SIGTERM')).toBe(EXIT_CODES.SIGTERM);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(logger.error).toHaveBeenCalledWith(
+      jasmine.stringContaining('stop failed'),
+    );
+  });
+
   it('rejects reentrant starts before touching resources', async () => {
     const runner = Object.create(ViteJasmineRunner.prototype) as any;
     runner.started = true;
