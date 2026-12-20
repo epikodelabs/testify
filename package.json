@@ -52,7 +52,7 @@
   "homepage": "https://github.com/epikodelabs/testify#readme",
   "dependencies": {
     "@oxc-project/runtime": "^0.158.0",
-    "chokidar": "^5.0.0",
+    "chokidar": "^6.0.1",
     "commander": "^15.1.0",
     "esbuild": "^0.28.1",
     "glob": "^15.0.5",
