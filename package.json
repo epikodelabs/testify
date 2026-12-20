@@ -55,7 +55,7 @@
     "chokidar": "^5.0.0",
     "commander": "^15.1.0",
     "esbuild": "^0.28.1",
-    "glob": "^14.0.6",
+    "glob": "^15.0.5",
     "ink": "^7.1.1",
     "istanbul-lib-coverage": "^3.2.2",
     "istanbul-lib-instrument": "^6.0.3",
