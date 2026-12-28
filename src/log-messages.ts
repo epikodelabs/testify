@@ -516,6 +516,12 @@ export const RunnerMessages = {
   buildingFiles: (count: number) =>
     `%box% Building ${count} files...`,
 
+  reusingCachedBuild: (count: number) =>
+    `%box% Reusing cached build for ${count} unchanged ${count === 1 ? 'file' : 'files'}.`,
+
+  reusingCachedOutput: () =>
+    `%folder% Reusing cached output files...`,
+
   cleaningOutputDirectory: () =>
     `%broom% Cleaning output directory...`,
 

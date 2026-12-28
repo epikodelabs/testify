@@ -26,6 +26,14 @@ import { resolveSpecFiles } from './spec-file-selection';
 import { installConsoleCapture } from './console-capture';
 import { hashFile } from './file-hash';
 import {
+  BUILD_CACHE_VERSION,
+  createBuildCacheSignature,
+  getBuildCachePath,
+  loadBuildCache,
+  saveBuildCache,
+  type BuildCacheFileEntry,
+} from './build-cache';
+import {
   appendLogText,
   appendPreparationDetails,
   configurePreparationLog,
@@ -134,7 +142,7 @@ export class ViteJasmineRunner extends EventEmitter {
     logger.preparationPlan(this.preparationSteps());
   }
 
-  private cleanOutputDirectory(): void {
+  private cleanOutputDirectory(preserveOutputs: ReadonlySet<string> = new Set()): void {
     const outDir = path.resolve(this.config.outDir);
     const preservedEntries = new Set<string>();
 
@@ -151,6 +159,11 @@ export class ViteJasmineRunner extends EventEmitter {
       preservedEntries.add(path.basename(logFilePath));
     }
 
+    const cacheFilePath = path.resolve(getBuildCachePath(outDir));
+    if (path.dirname(cacheFilePath) === outDir) {
+      preservedEntries.add(path.basename(cacheFilePath));
+    }
+
     if (preservedEntries.size === 0) {
       fs.rmSync(outDir, { recursive: true, force: true });
       return;
@@ -159,6 +172,7 @@ export class ViteJasmineRunner extends EventEmitter {
     for (const entry of fs.readdirSync(outDir)) {
       if (
         preservedEntries.has(entry) ||
+        preserveOutputs.has(entry) ||
         /^testify-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}-\d{3}\.log$/.test(entry)
       ) {
         continue;
@@ -378,15 +392,72 @@ export class ViteJasmineRunner extends EventEmitter {
         this.fileDiscovery.getOutputName(file),
       );
       this.selectedSpecArtifacts = this.config.fileFilter ? selectedSpecArtifacts : undefined;
+
+      const outDir = this.config.outDir;
+      const cacheSignature = createBuildCacheSignature(this.config);
+      const cachedManifest = loadBuildCache(outDir);
+      const cacheUsable =
+        cachedManifest !== null &&
+        cachedManifest.signature === cacheSignature &&
+        cachedManifest.coverage === !!this.config.coverage &&
+        cachedManifest.extraOutputs.every((output) =>
+          fs.existsSync(path.join(outDir, output)),
+        );
+
+      const fileCrcs = new Map<string, string>();
+      const changedFiles: string[] = [];
+      const unchangedFiles: string[] = [];
+      for (const file of entryFiles) {
+        const abs = norm(path.resolve(file));
+        const crc32 = fs.existsSync(file) ? hashFile(file) : 'missing';
+        fileCrcs.set(abs, crc32);
+        const outputName = this.fileDiscovery.getOutputName(file);
+        const outputExists = fs.existsSync(path.join(outDir, outputName));
+        const cached = cacheUsable ? cachedManifest!.files[abs] : undefined;
+        const unchanged =
+          !!cached &&
+          cached.crc32 === crc32 &&
+          (cached.output === null
+            ? !outputExists
+            : cached.output === outputName && outputExists);
+        if (unchanged) unchangedFiles.push(file);
+        else changedFiles.push(file);
+      }
+
+      const cacheHit = cacheUsable && changedFiles.length === 0;
+      const partialBuild =
+        cacheUsable && changedFiles.length > 0 && unchangedFiles.length > 0;
+      const buildInputFiles = partialBuild ? changedFiles : entryFiles;
+      const reuseExistingOutputs = cacheUsable && unchangedFiles.length > 0;
+
+      if (cacheUsable) {
+        const changedSet = new Set(changedFiles);
+        appendPreparationDetails(
+          'BUILD CACHE',
+          entryFiles.map((file) => {
+            const abs = norm(path.resolve(file));
+            return `${fileCrcs.get(abs)}  ${changedSet.has(file) ? 'compile' : 'cached'}  ${displayPath(file)}`;
+          }),
+        );
+      }
+      const cacheSummary = cacheHit
+        ? `Reusing cached build for ${unchangedFiles.length} unchanged files.`
+        : partialBuild
+          ? `Building ${changedFiles.length} changed files; reusing ${unchangedFiles.length} cached files.`
+          : `Building ${entryFiles.length} files (${cacheUsable ? 'cache invalidated' : 'no build cache'}).`;
+      appendPreparationDetails('BUILD CACHE SUMMARY', [cacheSummary]);
+
       logger.preparationStep(
         'CONFIG',
         RunnerMessages.preparingBuildConfiguration(),
       );
-      const viteConfig = this.viteConfigBuilder.createViteConfig(entryFiles);
+      const viteConfig = partialBuild
+        ? this.viteConfigBuilder.createViteConfigForEntries(buildInputFiles, entryFiles)
+        : this.viteConfigBuilder.createViteConfig(entryFiles);
       logger.preparationComplete('CONFIG');
       if (this.shouldPreserve()) logger.preparationStep('OUTPUT', 'Preserving existing output', true);
       const input: Record<string, string> = {};
- 
+
       const entryKeyFromOutput = (
         file: string,
       ) =>
@@ -399,46 +470,94 @@ export class ViteJasmineRunner extends EventEmitter {
             '',
           );
 
-      for (const file of entryFiles) {
+      for (const file of buildInputFiles) {
         input[entryKeyFromOutput(file)] = file;
       }
 
-      if (fs.existsSync(this.config.outDir) && !this.shouldPreserve()) {
-        logger.preparationStep('OUTPUT', RunnerMessages.cleaningOutputDirectory());
-        this.cleanOutputDirectory();
+      const preservedOutputs = new Set<string>();
+      const preservedExtras = reuseExistingOutputs
+        ? cachedManifest!.extraOutputs.filter((output) =>
+            fs.existsSync(path.join(outDir, output)),
+          )
+        : [];
+      if (reuseExistingOutputs) {
+        const preserveWithMap = (name: string) => {
+          if (!fs.existsSync(path.join(outDir, name))) return;
+          preservedOutputs.add(name);
+          if (fs.existsSync(path.join(outDir, `${name}.map`))) {
+            preservedOutputs.add(`${name}.map`);
+          }
+        };
+        for (const file of unchangedFiles) {
+          preserveWithMap(this.fileDiscovery.getOutputName(file));
+        }
+        for (const output of preservedExtras) preserveWithMap(output);
+      }
+
+      if (fs.existsSync(outDir) && !this.shouldPreserve()) {
+        logger.preparationStep(
+          'OUTPUT',
+          cacheHit ? RunnerMessages.reusingCachedOutput() : RunnerMessages.cleaningOutputDirectory(),
+        );
+        this.cleanOutputDirectory(preservedOutputs);
         logger.preparationComplete('OUTPUT');
       }
 
-      if (!fs.existsSync(this.config.outDir)) {
-        fs.mkdirSync(this.config.outDir, { recursive: true });
+      if (!fs.existsSync(outDir)) {
+        fs.mkdirSync(outDir, { recursive: true });
         logger.preparationStep('OUTPUT', 'Created output directory', true);
       }
 
-      viteConfig.build!.rolldownOptions!.input = input;
-
-      logger.preparationStep('BUILD', RunnerMessages.buildingFiles(Object.keys(input).length));
-      this.viteCache = await viteBuild(viteConfig);
-      logger.preparationComplete('BUILD');
-
-      const moduleFiles =
-        (
-          await glob(
-            path
-              .join(
-                this.config.outDir,
-                '**/*.mjs',
-              )
-              .replace(
-                /\\/g,
-                '/',
-              ),
-          )
-        ).filter(
-          (file) =>
-            !/\.spec\.mjs$/i.test(
-              file,
-            ),
+      let newExtras: string[] = [];
+      if (cacheHit) {
+        logger.preparationStep('BUILD', RunnerMessages.reusingCachedBuild(unchangedFiles.length));
+        logger.preparationComplete('BUILD');
+      } else {
+        viteConfig.build!.rolldownOptions!.input = input;
+        logger.preparationStep('BUILD', RunnerMessages.buildingFiles(Object.keys(input).length));
+        const buildResult = await viteBuild(viteConfig);
+        this.viteCache = buildResult;
+        const emittedOutputs: string[] = Array.isArray((buildResult as any)?.output)
+          ? (buildResult as any).output
+              .map((item: any) => (typeof item?.fileName === 'string' ? norm(item.fileName) : null))
+              .filter((name: string | null): name is string => !!name)
+          : [];
+        const entryOutputNames = new Set(
+          entryFiles.map((file) => this.fileDiscovery.getOutputName(file)),
         );
+        newExtras = emittedOutputs.filter(
+          (name) => !name.endsWith('.map') && !entryOutputNames.has(name),
+        );
+        logger.preparationComplete('BUILD');
+      }
+
+      let moduleFiles: string[] = [];
+      if (this.config.coverage && !cacheHit) {
+        if (partialBuild) {
+          moduleFiles = changedFiles
+            .map((file) => path.join(outDir, this.fileDiscovery.getOutputName(file)))
+            .filter((file) => fs.existsSync(file) && !/\.spec\.mjs$/i.test(file));
+        } else {
+          moduleFiles = (
+            await glob(
+              path
+                .join(
+                  outDir,
+                  '**/*.mjs',
+                )
+                .replace(
+                  /\\/g,
+                  '/',
+                ),
+            )
+          ).filter(
+            (file) =>
+              !/\.spec\.mjs$/i.test(
+                file,
+              ),
+          );
+        }
+      }
 
       if (moduleFiles.length > 0) {
         logger.preparationStep(
@@ -459,15 +578,15 @@ export class ViteJasmineRunner extends EventEmitter {
 
         const outFile =
           path.join(
-            this.config.outDir,
+            outDir,
             path.relative(
-              this.config.outDir,
+              outDir,
               moduleFile,
             ),
           );
         fs.mkdirSync(path.dirname(outFile), { recursive: true });
         fs.writeFileSync(outFile, result.code, 'utf-8');
-        
+
         // Update source map if it was modified during instrumentation
         if (result.sourceMap) {
           const mapFile = outFile + '.map';
@@ -476,6 +595,33 @@ export class ViteJasmineRunner extends EventEmitter {
       }
 
       if (moduleFiles.length > 0) logger.preparationComplete('INSTRUMENT');
+
+      const nextFiles: Record<string, BuildCacheFileEntry> = {};
+      for (const file of entryFiles) {
+        const abs = norm(path.resolve(file));
+        const outputName = this.fileDiscovery.getOutputName(file);
+        nextFiles[abs] = {
+          crc32: fileCrcs.get(abs)!,
+          output: fs.existsSync(path.join(outDir, outputName)) ? outputName : null,
+        };
+      }
+      let extraOutputs: string[];
+      if (cacheHit) {
+        extraOutputs = [...preservedExtras];
+      } else if (partialBuild) {
+        extraOutputs = [...new Set([...preservedExtras, ...newExtras])];
+      } else {
+        extraOutputs = [...newExtras];
+      }
+      saveBuildCache(outDir, {
+        version: BUILD_CACHE_VERSION,
+        signature: cacheSignature,
+        coverage: !!this.config.coverage,
+        files: nextFiles,
+        extraOutputs: extraOutputs.filter((output) =>
+          fs.existsSync(path.join(outDir, output)),
+        ),
+      });
 
       const htmlPath = path.join(this.config.outDir, 'index.html');
       const preserveHtml = this.shouldPreserve() && fs.existsSync(htmlPath) && !this.config.fileFilter;

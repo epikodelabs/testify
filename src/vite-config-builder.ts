@@ -39,6 +39,8 @@ interface PackageManifest {
 export class ViteConfigBuilder {
   private inputMap: Record<string, string> = {};
 
+  private knownOutputNames = new Map<string, string>();
+
   private nodeExternalPackages:
     Set<string> | null = null;
 
@@ -171,6 +173,39 @@ export class ViteConfigBuilder {
         return null;
       },
     };
+  }
+
+  /**
+   * First-party modules are emitted as separate stable entry files. Leaving
+   * local imports external keeps each output addressable through its
+   * deterministic output name, so an unchanged file can be reused from the
+   * build cache without recompiling its dependents or its dependencies.
+   */
+  private localOutputExternalPlugin(): Plugin {
+    const builder = this;
+    return {
+      name: 'testify-local-output-external',
+      enforce: 'pre',
+      async resolveId(source, importer) {
+        if (!importer || source.startsWith('\0')) return null;
+        const resolved = await this.resolve(source, importer, { skipSelf: true });
+        if (!resolved || resolved.external) return null;
+        const cleanId = resolved.id.split('?')[0].split('#')[0];
+        if (!path.isAbsolute(cleanId)) return null;
+        const outputName = builder.knownOutputNames.get(norm(path.resolve(cleanId)));
+        if (!outputName) return null;
+        return { id: `./${outputName}`, external: true };
+      },
+    };
+  }
+
+  private setKnownOutputNames(files: string[]): void {
+    this.knownOutputNames = new Map(
+      files.map((file) => [
+        norm(path.resolve(file)),
+        `${this.buildOutputName(file)}.mjs`,
+      ]),
+    );
   }
 
   private isPathAlias(id: string): boolean {
@@ -500,6 +535,33 @@ export class ViteConfigBuilder {
   createViteConfig(entryFiles?: string[]): InlineConfig {
     const files = entryFiles && entryFiles.length > 0 ? entryFiles : this.discoverFilesSync();
     this.inputMap = this.buildInputMap(files);
+    this.setKnownOutputNames(files);
+
+    return this.finalizeConfig(
+      this.normalizeGeneratedOutput(
+        this.normalizeAliasConfig(
+          this.mergeUserConfig(
+            this.baseConfig(
+              this.inputMap,
+              false,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /**
+   * Build only the given entries while keeping every project file addressable
+   * for local import externalization. Used when the build cache reuses
+   * unchanged output files.
+   */
+  createViteConfigForEntries(
+    entryFiles: string[],
+    knownFiles: string[] = entryFiles,
+  ): InlineConfig {
+    this.setKnownOutputNames(knownFiles);
+    this.inputMap = this.buildInputMap(entryFiles);
 
     return this.finalizeConfig(
       this.normalizeGeneratedOutput(
@@ -529,6 +591,7 @@ export class ViteConfigBuilder {
     const changedFiles = [...sourceFiles, ...testFiles];
     const updates = this.buildInputMap(changedFiles);
     this.inputMap = { ...this.inputMap, ...updates };
+    this.setKnownOutputNames(Object.values(this.inputMap));
 
     for (const [k, v] of Object.entries(this.inputMap)) {
       if (!fs.existsSync(v)) delete this.inputMap[k];
@@ -577,7 +640,11 @@ export class ViteConfigBuilder {
     return {
       ...config,
       // Keep helper resolution when consumers provide their own plugins.
-      plugins: [this.runtimeHelpersPlugin(), ...(config.plugins ?? [])],
+      plugins: [
+        this.localOutputExternalPlugin(),
+        this.runtimeHelpersPlugin(),
+        ...(config.plugins ?? []),
+      ],
       // Testify renders build warnings/errors through its own logger and live
       // preparation surface. Vite must not print or clear the terminal itself,
       // even when a consumer viteConfig requests a different log level.
