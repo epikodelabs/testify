@@ -1,7 +1,7 @@
 import { TEST_SERVER_HOST } from './local-test-server';
 import * as fs from 'fs';
 import * as path from 'path';
-import { norm, sanitizeTerminalText } from './utils';
+import { norm, sanitizeTerminalText, formatDurationWithUnit } from './utils';
 import { glob } from 'glob';
 import { EventEmitter } from 'events';
 import { BrowserManager } from './browser-manager';
@@ -219,9 +219,28 @@ export class ViteJasmineRunner extends EventEmitter {
     for (const [file, info] of Object.entries(state.specs)) {
       const specResults = entries[file];
       if (Array.isArray(specResults)) {
+        let duration = 0;
+        let result = 'passed';
+        for (const specResult of specResults) {
+          if (
+            typeof specResult.duration === 'number' &&
+            !Number.isNaN(specResult.duration)
+          ) {
+            duration += specResult.duration;
+          }
+          if (specResult.status === 'failed') result = 'failed';
+          else if (
+            specResult.status === 'pending' &&
+            result !== 'failed'
+          ) {
+            result = 'pending';
+          }
+        }
         specs[file] = {
           crc32: info.crc32,
           dependencies: info.dependencies,
+          duration: formatDurationWithUnit(duration),
+          result,
           specResults,
         };
       }
@@ -447,7 +466,7 @@ export class ViteJasmineRunner extends EventEmitter {
 
       const outDir = this.config.outDir;
       const cacheSignature = createBuildCacheSignature(this.config);
-      const cachedManifest = loadBuildCache(outDir);
+      const cachedManifest = this.config.noCache ? null : loadBuildCache(outDir);
       const cacheUsable =
         cachedManifest !== null &&
         cachedManifest.signature === cacheSignature &&
@@ -541,7 +560,7 @@ export class ViteJasmineRunner extends EventEmitter {
         ? `Reusing cached build for ${unchangedFiles.length} unchanged files.`
         : partialBuild
           ? `Building ${changedFiles.length} changed files; reusing ${unchangedFiles.length} cached files.`
-          : `Building ${entryFiles.length} files (${cacheUsable ? 'cache invalidated' : 'no build cache'}).`;
+          : `Building ${entryFiles.length} files (${this.config.noCache ? 'cache disabled by --no-cache' : cacheUsable ? 'cache invalidated' : 'no build cache'}).`;
       appendPreparationDetails('BUILD CACHE SUMMARY', [cacheSummary]);
 
       const specSourceByArtifact: Record<string, string> = {};
@@ -551,7 +570,7 @@ export class ViteJasmineRunner extends EventEmitter {
 
       if (isResultCacheEnabled(this.config)) {
         const resultConfigSignature = createResultCacheSignature(this.config);
-        const manifest = loadResultCache(outDir);
+        const manifest = this.config.noCache ? null : loadResultCache(outDir);
         const manifestMatches =
           manifest !== null &&
           manifest.configSignature === resultConfigSignature;
@@ -593,13 +612,15 @@ export class ViteJasmineRunner extends EventEmitter {
           }
           resultLines.push(`${crc32}  ${reusableEntry ? 'cached' : 'run'}  ${rel}  deps=${deps.length}`);
         }
-        const resultSummary = !manifest
-          ? 'No cached results available.'
-          : !manifestMatches
-            ? 'Configuration changed; rerunning all spec files.'
-            : reusedCount > 0
-              ? `Reusing cached results for ${reusedCount} of ${sortedSpecs.length} unchanged spec files.`
-              : 'Spec or related source files changed; rerunning all spec files.';
+        const resultSummary = this.config.noCache
+          ? 'Cache disabled by --no-cache; running all spec files.'
+          : !manifest
+            ? 'No cached results available.'
+            : !manifestMatches
+              ? 'Configuration changed; rerunning all spec files.'
+              : reusedCount > 0
+                ? `Reusing cached results for ${reusedCount} of ${sortedSpecs.length} unchanged spec files.`
+                : 'Spec or related source files changed; rerunning all spec files.';
         appendPreparationDetails('RESULT CACHE', resultLines);
         appendPreparationDetails('RESULT CACHE SUMMARY', [resultSummary]);
         this.resultCacheState = {

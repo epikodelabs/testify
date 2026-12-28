@@ -258,3 +258,19 @@ export function wrapLine(
 
   return segments;
 }
+
+/** Format a millisecond duration with ms/secs/mins, singular for exactly 1. */
+export function formatDurationWithUnit(ms: number): string {
+  if (!Number.isFinite(ms)) return '0ms';
+  const magnitude = Math.abs(ms);
+  if (magnitude < 1000) {
+    const value = Math.round(ms);
+    return `${value}ms`;
+  }
+  if (magnitude < 60000) {
+    const value = Number((ms / 1000).toFixed(2));
+    return value === 1 ? '1sec' : `${(ms / 1000).toFixed(2)}secs`;
+  }
+  const value = Number((ms / 60000).toFixed(2));
+  return value === 1 ? '1min' : `${(ms / 60000).toFixed(2)}mins`;
+}

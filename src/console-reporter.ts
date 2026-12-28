@@ -1,7 +1,10 @@
 import util from 'util';
+import fs from 'fs';
+import path from 'path';
 import jasmineCore from 'jasmine-core';
 import { logger } from './logger';
-import { visibleWidth, ANSI_FULL_REGEX, normalizeStackTrace } from './utils';
+import { visibleWidth, ANSI_FULL_REGEX, normalizeStackTrace, formatDurationWithUnit } from './utils';
+import { hashFile } from './file-hash';
 import { EXIT_CODES } from './exit-codes';
 import { getMaxWidth, isAnsiMode, supportsColor } from './ansi-constants';
 import { ReporterMessages } from './log-messages';
@@ -133,10 +136,136 @@ export class ConsoleReporter {
   /** Counts captured by printSummary for the final status box recap. */
   private summaryStats: { passed: number; failed: number; pending: number; totalTime: number } | null = null;
   private specResultLogLines: string[] = [];
+  private specResultRecords: Array<{
+    file: string | null;
+    fullName: string;
+    crc32: string | null;
+    duration: number;
+    result: string;
+  }> = [];
+
+  private getFileCrc32(file: string | null): string | null {
+    if (!file) return null;
+    try {
+      const resolved = path.resolve(process.cwd(), file);
+      if (!fs.existsSync(resolved)) return null;
+      return hashFile(resolved);
+    } catch (error) {
+      return null;
+    }
+  }
 
   /** Console shows suite progress, not per-spec results; keep the full list in the log. */
   private logSpecResults(): void {
     appendPreparationDetails('SPEC RESULTS', this.specResultLogLines);
+
+    const files = new Map<string, {
+      file: string;
+      crc32: string | null;
+      duration: number;
+      result: string;
+    }>();
+    const mergeResult = (current: string, next: string): string => {
+      const rank = (result: string) => {
+        if (result === 'failed' || result === 'incomplete') return 4;
+        if (result === 'pending') return 3;
+        if (result === 'passed') return 2;
+        return 1;
+      };
+      return rank(next) > rank(current) ? next : current;
+    };
+    for (const record of this.specResultRecords) {
+      const key = record.file ?? '(unknown)';
+      const existing = files.get(key);
+      if (!existing) {
+        files.set(key, {
+          file: key,
+          crc32: record.crc32,
+          duration: record.duration,
+          result: record.result,
+        });
+        continue;
+      }
+      existing.duration += record.duration;
+      existing.result = mergeResult(existing.result, record.result);
+    }
+
+    const suites: Array<{
+      file: string | null;
+      fullName: string;
+      crc32: string | null;
+      duration: number;
+      result: string;
+    }> = [];
+    const summarizeSuite = (
+      suite: TestSuite,
+    ): { duration: number; result: string; file: string | null } => {
+      let duration = 0;
+      let result = 'passed';
+      let file: string | null = null;
+      let hasMixedFiles = false;
+      const mergeFile = (nextFile?: string | null) => {
+        if (!nextFile) return;
+        if (file === null) file = nextFile;
+        else if (file !== nextFile) hasMixedFiles = true;
+      };
+
+      for (const spec of suite.specs) {
+        duration += typeof spec.duration === 'number' && !Number.isNaN(spec.duration)
+          ? spec.duration
+          : 0;
+        result = mergeResult(result, spec.status);
+        mergeFile(spec.file);
+      }
+      for (const child of suite.children) {
+        const childSummary = summarizeSuite(child);
+        duration += childSummary.duration;
+        result = mergeResult(result, childSummary.result);
+        if (!childSummary.file) continue;
+        mergeFile(childSummary.file);
+      }
+
+      const resolvedFile = hasMixedFiles ? null : file;
+      suites.push({
+        file: resolvedFile,
+        fullName: suite.fullName,
+        crc32: this.getFileCrc32(resolvedFile),
+        duration,
+        result,
+      });
+      return { duration, result, file: resolvedFile };
+    };
+
+    for (const suite of this.rootSuite?.children ?? []) {
+      summarizeSuite(suite);
+    }
+
+    appendPreparationDetails('SPEC RESULTS JSON', [
+      JSON.stringify(
+        {
+          duration: formatDurationWithUnit(
+            this.specResultRecords.reduce(
+              (sum, record) => sum + record.duration,
+              0
+            )
+          ),
+          files: [...files.values()].map((entry) => ({
+            ...entry,
+            duration: formatDurationWithUnit(entry.duration),
+          })),
+          suites: suites.map((entry) => ({
+            ...entry,
+            duration: formatDurationWithUnit(entry.duration),
+          })),
+          specs: this.specResultRecords.map((entry) => ({
+            ...entry,
+            duration: formatDurationWithUnit(entry.duration),
+          })),
+        },
+        null,
+        2
+      ),
+    ]);
   }
 
   /** Keep output readable in a terminal while preserving ASCII-only --ansi output. */
@@ -493,6 +622,8 @@ export class ConsoleReporter {
     this.failedSuites = [];
     this.pendingSpecs = [];
     this.skippedSpecs = [];
+    this.specResultLogLines = [];
+    this.specResultRecords = [];
     this.rootSuite = this.createRootSuite();
     this.suiteStack = [this.rootSuite];
     this.currentSuite = null;
@@ -642,9 +773,20 @@ export class ConsoleReporter {
       typeof result.duration === 'number' && !Number.isNaN(result.duration)
         ? ` (${this.formatDuration(result.duration)})`
         : '';
-    const file = (result.file ?? spec?.file) ? ` [${result.file ?? spec?.file}]` : '';
+    const resolvedFile = result.file ?? spec?.file ?? null;
+    const file = resolvedFile ? ` [${resolvedFile}]` : '';
     const fullName = result.fullName ?? spec?.fullName ?? result.description ?? result.id;
     this.specResultLogLines.push(`[${status}] ${fullName}${duration}${file}`);
+    this.specResultRecords.push({
+      file: resolvedFile,
+      fullName,
+      crc32: this.getFileCrc32(resolvedFile),
+      duration:
+        typeof result.duration === 'number' && !Number.isNaN(result.duration)
+          ? result.duration
+          : 0,
+      result: status,
+    });
 
     this.currentSpec = null;
     this.updateStatusLine();

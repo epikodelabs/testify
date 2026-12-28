@@ -6,6 +6,7 @@ import {
 } from './console-reporter';
 import { ANSI_FULL_REGEX } from './utils';
 import { configurePreparationLog } from './preparation-log';
+import { hashFile } from './file-hash';
 import { renderTerminalPanel } from './ink-output';
 import { SYMBOLS } from './symbols';
 import { setAnsiMode } from './ansi-constants';
@@ -257,6 +258,85 @@ describe('ConsoleReporter output sink', () => {
       const log = fs.readFileSync(logPath, 'utf8');
       expect(log).toContain('SPEC RESULTS');
       expect(log).toContain('[passed] suite passes (12ms)');
+    } finally {
+      configurePreparationLog(null);
+      fs.rmSync(logDir, { recursive: true, force: true });
+    }
+  });
+
+  it('writes machine-readable result JSON with duration, crc32 and result', () => {
+    const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-log-json-'));
+    const logPath = path.join(logDir, 'testify.log');
+    const specPath = path.join(logDir, 'sample.spec.ts');
+    fs.writeFileSync(specPath, 'it("passes", () => {});\n', 'utf8');
+    configurePreparationLog(logPath);
+
+    try {
+      const reporter = new ConsoleReporter({
+        showColors: false,
+        print: () => {},
+      });
+
+      reporter.setCatalog({
+        suites: [
+          {
+            id: 'suite1',
+            description: 'suite',
+            fullName: 'suite',
+          },
+        ],
+        specs: [
+          {
+            id: 'spec1',
+            description: 'passes',
+            fullName: 'suite passes',
+            suiteId: 'suite1',
+            file: specPath,
+          },
+        ],
+      });
+      reporter.jasmineStarted({ totalSpecsDefined: 1 });
+      reporter.specDone({
+        id: 'spec1',
+        description: 'passes',
+        fullName: 'suite passes',
+        file: specPath,
+        status: 'passed',
+        duration: 12,
+      });
+      reporter.jasmineDone({ overallStatus: 'passed', totalTime: 10 });
+
+      const log = fs.readFileSync(logPath, 'utf8');
+      const match = log.match(/\] SPEC RESULTS JSON\n([\s\S]*?)\n\n/);
+      expect(match).not.toBeNull();
+      const data = JSON.parse(match![1]);
+      expect(data.duration).toBe('12ms');
+      expect(data.files).toEqual([
+        {
+          file: specPath,
+          crc32: hashFile(specPath),
+          duration: '12ms',
+          result: 'passed',
+        },
+      ]);
+      expect(data.suites).toEqual([
+        {
+          file: specPath,
+          fullName: 'suite',
+          crc32: hashFile(specPath),
+          duration: '12ms',
+          result: 'passed',
+        },
+      ]);
+      expect(data.specs).toEqual([
+        {
+          file: specPath,
+          fullName: 'suite passes',
+          crc32: hashFile(specPath),
+          duration: '12ms',
+          result: 'passed',
+        },
+      ]);
     } finally {
       configurePreparationLog(null);
       fs.rmSync(logDir, { recursive: true, force: true });

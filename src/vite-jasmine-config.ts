@@ -21,6 +21,7 @@ export interface ViteJasmineConfig {
   watch?: boolean;
   suppressConsoleLogs?: boolean;
   preserveOutputs: boolean;
+  noCache?: boolean;
   ansi?: boolean;
   selector?: TestSelector;
   fileFilter?: string;

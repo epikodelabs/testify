@@ -167,6 +167,7 @@ export const CLIMessages = {
     '  --port <number>      Override the runner port',
     '  --silent, --quiet, -q  Suppress console logs when running in Node.js mode',
     '  --preserve           Skip regenerating index.html and test-runner.mjs when outputs exist',
+    '  --no-cache           Rebuild all files and run the complete suite without caches',
     '  --ansi               Use plain ASCII output (no colors, emoji, or cursor control)',
     '  --project, -p <name> Run tests only for the specified package or directory',
     '  --config <path>      Use a config file other than ./testify.json',

@@ -38,6 +38,7 @@ interface ParsedCli {
   ansiFlag: boolean;
   silentLogs: boolean;
   preserveOutputsFlag: boolean;
+  noCache: boolean;
   hasBrowserArg: boolean;
   hasProjectArg: boolean;
   browserName: string;
@@ -122,6 +123,7 @@ export class CLIHandler {
       .option('--silent')
       .option('-q, --quiet')
       .option('--preserve')
+      .option('--no-cache')
       .option('--config <path>')
       .option('--bail')
       .option('--random')
@@ -216,6 +218,7 @@ export class CLIHandler {
       ansiFlag: v.ansi === true,
       silentLogs: v.silent === true || v.quiet === true,
       preserveOutputsFlag: v.preserve === true,
+      noCache: v.cache === false,
       hasBrowserArg,
       hasProjectArg,
       browserName,
@@ -467,6 +470,7 @@ export class CLIHandler {
         srcDirs: normalizeDirConfig(config.srcDirs, './src'),
         testDirs: normalizeDirConfig(config.testDirs, './tests'),
         preserveOutputs: preserveOutputsArg ?? !!config.preserveOutputs,
+        noCache: parsed.noCache ? true : !!config.noCache,
         project: projectValue ?? config.project,
         port: portValue ?? config.port,
         ansi: ansiFlag ? true : config.ansi,
