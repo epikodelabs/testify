@@ -2,11 +2,11 @@ import { glob } from "glob";
 import { parseSync, Visitor, type ESTree } from "vite";
 import { ViteJasmineConfig } from "./vite-jasmine-config";
 import { norm, splitTestFileName } from "./utils";
-import * as fs from "fs/promises";
-import { existsSync, statSync } from "fs";
-import * as path from "path";
-import { builtinModules } from "module";
-import { createHash } from 'crypto';
+import * as fs from 'node:fs/promises';
+import { existsSync, statSync } from 'node:fs';
+import * as path from 'node:path';
+import { builtinModules } from 'node:module';
+import { createHash } from 'node:crypto';
 import { logger } from './logger';
 import { FileDiscoveryMessages } from './log-messages';
 

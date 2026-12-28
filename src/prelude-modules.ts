@@ -1,6 +1,6 @@
-import * as path from 'path';
-import { createRequire } from 'module';
-import { pathToFileURL } from 'url';
+import * as path from 'node:path';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { ViteJasmineConfig } from './vite-jasmine-config';
 import { norm } from './utils';
 

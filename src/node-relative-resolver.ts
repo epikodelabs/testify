@@ -1,7 +1,7 @@
-import fs from 'fs';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
 import { createRequire, registerHooks } from 'node:module';
-import { fileURLToPath, pathToFileURL } from 'url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const RELATIVE_SPECIFIER_RE = /^\.{1,2}(?:[\\/]|$)/;
 const runtimeRequire = createRequire(import.meta.url);

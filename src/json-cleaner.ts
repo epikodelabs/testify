@@ -5,7 +5,7 @@
  * TypeScript implementation
  */
 
-import * as fs from 'fs';
+import * as fs from 'node:fs';
 
 export interface JSONCleanerOptions {
   removeComments?: boolean;

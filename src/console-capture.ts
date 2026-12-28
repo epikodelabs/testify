@@ -1,4 +1,4 @@
-import util from 'util';
+import util from 'node:util';
 
 const CAPTURED_METHODS = ['log', 'info', 'warn', 'error', 'debug'] as const;
 

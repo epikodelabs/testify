@@ -1,5 +1,5 @@
-import fs from 'fs';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
 
 describe('testify CLI default behavior', () => {
   it('runs CLIHandler when bin/testify is invoked without a command', () => {

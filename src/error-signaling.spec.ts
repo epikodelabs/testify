@@ -1,5 +1,5 @@
-import { EventEmitter } from 'events';
-import http from 'http';
+import { EventEmitter } from 'node:events';
+import http from 'node:http';
 import { BrowserManager } from './browser-manager';
 import { HttpServerManager } from './http-server-manager';
 import { WebSocketManager } from './websocket-manager';

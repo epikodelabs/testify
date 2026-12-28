@@ -1,5 +1,5 @@
-import * as fs from 'fs';
-import { pathToFileURL } from 'url';
+import * as fs from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import {
   logger,
 } from './logger';

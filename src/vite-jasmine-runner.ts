@@ -1,9 +1,9 @@
 import { TEST_SERVER_HOST } from './local-test-server';
-import * as fs from 'fs';
-import * as path from 'path';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { norm, sanitizeTerminalText, formatDurationWithUnit } from './utils';
 import { glob } from 'glob';
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 import { BrowserManager } from './browser-manager';
 import { FileDiscoveryService } from './file-discovery-service';
 import { HtmlGenerator } from './html-generator';

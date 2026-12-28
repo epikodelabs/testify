@@ -1,5 +1,5 @@
-import fs from 'fs';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
 
 describe('standalone Jasmine process-error handling', () => {
   it('records unhandled promise rejections in the reporter instead of exiting mid-run', () => {

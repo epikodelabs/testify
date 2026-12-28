@@ -1,5 +1,5 @@
-import fs from 'fs';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
 
 describe('Playground session exit host command', () => {
   it('routes session:exit through the WebSocket host', () => {

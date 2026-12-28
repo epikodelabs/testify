@@ -1,7 +1,7 @@
-import * as fs from 'fs';
-import * as path from 'path';
-import { createHash } from 'crypto';
-import { builtinModules, createRequire } from 'module';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { createHash } from 'node:crypto';
+import { builtinModules, createRequire } from 'node:module';
 import { globSync } from 'glob';
 import picomatch from 'picomatch';
 import { InlineConfig, type Plugin } from 'vite';
@@ -41,9 +41,6 @@ export class ViteConfigBuilder {
 
   private knownOutputNames = new Map<string, string>();
 
-  private nodeExternalPackages:
-    Set<string> | null = null;
-
   private pathAliases:
     Record<string, string> | null = null;
 
@@ -62,64 +59,6 @@ export class ViteConfigBuilder {
   /* -------------------------------------------------- */
   /* Helpers                                            */
   /* -------------------------------------------------- */
-
-  private getNodeExternalPackages():
-    Set<string> {
-    if (this.nodeExternalPackages) {
-      return this.nodeExternalPackages;
-    }
-
-    const packages =
-      new Set<string>();
-
-    try {
-      const packagePath =
-        path.resolve(
-          process.cwd(),
-          'package.json',
-        );
-
-      if (fs.existsSync(packagePath)) {
-        const manifest =
-          JSON.parse(
-            fs.readFileSync(
-              packagePath,
-              'utf8',
-            ),
-          ) as PackageManifest;
-
-        for (
-          const group of [
-            manifest.dependencies,
-            manifest.devDependencies,
-            manifest.peerDependencies,
-            manifest.optionalDependencies,
-          ]
-        ) {
-          for (
-            const packageName of
-            Object.keys(
-              group ?? {},
-            )
-          ) {
-            packages.add(
-              packageName,
-            );
-          }
-        }
-      }
-    } catch (error) {
-      logger.warn(`Unable to inspect package dependencies: ${error instanceof Error ? error.message : String(error)}`);
-      // Dependency externalization is an optimization/isolation boundary.
-      // A malformed package.json should still be reported by the normal
-      // project/tooling path instead of making Testify config construction fail.
-    }
-
-    this.nodeExternalPackages =
-      packages;
-
-    return packages;
-  }
 
   private isNodeExternal(
     id: string,
@@ -182,7 +121,7 @@ export class ViteConfigBuilder {
    * build cache without recompiling its dependents or its dependencies.
    */
   private localOutputExternalPlugin(): Plugin {
-    const builder = this;
+    const knownOutputNames = this.knownOutputNames;
     return {
       name: 'testify-local-output-external',
       enforce: 'pre',
@@ -192,7 +131,7 @@ export class ViteConfigBuilder {
         if (!resolved || resolved.external) return null;
         const cleanId = resolved.id.split('?')[0].split('#')[0];
         if (!path.isAbsolute(cleanId)) return null;
-        const outputName = builder.knownOutputNames.get(norm(path.resolve(cleanId)));
+        const outputName = knownOutputNames.get(norm(path.resolve(cleanId)));
         if (!outputName) return null;
         return { id: `./${outputName}`, external: true };
       },
@@ -212,10 +151,6 @@ export class ViteConfigBuilder {
     return Object.keys(this.createPathAliases()).some(
       (alias) => id === alias || id.startsWith(`${alias}/`),
     );
-  }
-
-  private preserveRoot(): string {
-    return this.config.viteBuildOptions?.preserveModulesRoot ?? '.';
   }
 
   private normalizeDirs(
@@ -316,57 +251,74 @@ export class ViteConfigBuilder {
     return map;
   }
 
+  private matchOutputDirectory(normalizedPath: string, directories: string[]): string | null {
+    for (const candidate of directories) {
+      if (normalizedPath === candidate || normalizedPath.startsWith(`${candidate}/`)) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  private sanitizeOutputSegment(segment: string): string {
+    if (segment === '..') return 'up';
+    if (segment === '.') return 'dot';
+    return segment;
+  }
+
   private buildOutputName(filePath: string): string {
     const srcDirs = this.srcDirs().map((dir) => norm(path.resolve(dir)));
     const testDirs = this.testDirs().map((dir) => norm(path.resolve(dir)));
     const normalizedPath = norm(path.resolve(filePath));
+    const baseSrc =
+      this.matchOutputDirectory(normalizedPath, srcDirs) ??
+      srcDirs[0] ??
+      norm(path.resolve('./src'));
+    const base = this.matchOutputDirectory(normalizedPath, testDirs) ?? baseSrc;
 
-    const matchDir = (dirs: string[]): string | null => {
-      for (const candidate of dirs) {
-        if (normalizedPath === candidate || normalizedPath.startsWith(`${candidate}/`)) {
-          return candidate;
-        }
-      }
-      return null;
-    };
-
-    const baseSrc = matchDir(srcDirs) ?? srcDirs[0] ?? norm(path.resolve('./src'));
-    const baseTest = matchDir(testDirs);
-    const base = baseTest ?? baseSrc;
-
-    const relativePath = path.relative(base, normalizedPath);
-    const relativeNormalized = norm(relativePath);
+    const relativeNormalized = norm(path.relative(base, normalizedPath));
     const relativeWithoutExt = relativeNormalized.replace(/\.(ts|js|mjs)$/, '');
     const { isTestFile: isSpecFile, stemPath } = splitTestFileName(relativeWithoutExt);
-
-    const sanitizeSegment = (segment: string) => {
-      if (segment === '..') return 'up';
-      if (segment === '.') return 'dot';
-      return segment;
-    };
-
-    const segments = stemPath.split('/').filter(Boolean).map(sanitizeSegment);
-    const fileName = segments.pop() ?? sanitizeSegment(path.basename(stemPath) || 'index');
-
+    const segments = stemPath
+      .split('/')
+      .filter(Boolean)
+      .map((segment) => this.sanitizeOutputSegment(segment));
+    const fileName =
+      segments.pop() ?? this.sanitizeOutputSegment(path.basename(stemPath) || 'index');
     const sanitizedBaseName =
       segments.length > 0 ? `${segments.join('_')}__${fileName}` : fileName;
     const hash = createHash('sha1').update(normalizedPath).digest('hex').slice(0, 8);
+    return `${sanitizedBaseName}__${hash}${isSpecFile ? '.spec' : ''}`;
+  }
 
-    if (isSpecFile) {
-      return `${sanitizedBaseName}__${hash}.spec`;
+  private stripCommentsAndStrings(input: string): string {
+    let out = input.replace(/\/\*[\s\S]*?\*\//g, '');
+    out = out
+      .split('\n')
+      .map((line) => {
+        const commentStart = line.indexOf('//');
+        return commentStart === -1 ? line : line.slice(0, commentStart);
+      })
+      .join('\n');
+    return out.replace(/(['"`])(?:\\.|(?!\1)[^\\])*\1/g, '');
+  }
+
+  private hasRuntimeExportList(code: string): boolean {
+    for (const match of code.matchAll(/export\s*(?:type\s*)?\{([^}]*)\}/g)) {
+      const hasRuntimeSpec = match[1]
+        .split(',')
+        .map((spec) => spec.trim())
+        .some((spec) => spec.length > 0 && !spec.startsWith('type '));
+      if (hasRuntimeSpec) return true;
     }
-
-    return `${sanitizedBaseName}__${hash}`;
+    return false;
   }
 
   private isTypeOnlyModule(filePath: string): boolean {
     const ext = path.extname(filePath).toLowerCase();
     if (!['.ts', '.mts', '.cts'].includes(ext)) return false;
     if (filePath.endsWith('.d.ts')) return true;
-
-    if (!fs.existsSync(filePath)) {
-      return false;
-    }
+    if (!fs.existsSync(filePath)) return false;
 
     let content = '';
     try {
@@ -376,41 +328,15 @@ export class ViteConfigBuilder {
       return false;
     }
 
-    const stripCommentsAndStrings = (input: string): string => {
-      let out = input.replace(/\/\*[\s\S]*?\*\//g, '');
-      out = out
-        .split('\n')
-        .map((line) => {
-          const commentStart = line.indexOf('//');
-          return commentStart === -1 ? line : line.slice(0, commentStart);
-        })
-        .join('\n');
-      out = out.replace(/(['"`])(?:\\.|(?!\1)[^\\])*\1/g, '');
-      return out;
-    };
-
-    const code = stripCommentsAndStrings(content);
-
-    if (/\bexport\s+\*\s+from\b/.test(code)) return false;
-    if (/\bexport\s+default\b/.test(code)) return false;
-    if (/\bexport\s+(const|let|var|function|class|enum)\b/.test(code)) return false;
-    if (/\bimport\s+(?!type\b)/.test(code)) return false;
-    if (/\b(const|let|var|function|class|enum)\b/.test(code)) return false;
-
-    for (const match of code.matchAll(/export\s*(?:type\s*)?\{([^}]*)\}/g)) {
-      const specList = match[1]
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-      for (const spec of specList) {
-        const cleaned = spec.replace(/^type\s+/, '').trim();
-        if (cleaned.length > 0 && !spec.startsWith('type ')) {
-          return false;
-        }
-      }
-    }
-
-    return true;
+    const code = this.stripCommentsAndStrings(content);
+    const hasRuntimeCode =
+      /\bexport\s+\*\s+from\b/.test(code) ||
+      /\bexport\s+default\b/.test(code) ||
+      /\bexport\s+(const|let|var|function|class|enum)\b/.test(code) ||
+      /\bimport\s+(?!type\b)/.test(code) ||
+      /\b(const|let|var|function|class|enum)\b/.test(code) ||
+      this.hasRuntimeExportList(code);
+    return !hasRuntimeCode;
   }
 
   /* -------------------------------------------------- */
@@ -418,8 +344,7 @@ export class ViteConfigBuilder {
   /* -------------------------------------------------- */
 
   private vendorChunk(id: string): string | undefined {
-    if (id.includes('node_modules')) return 'vendor';
-    return;
+    return id.includes('node_modules') ? 'vendor' : undefined;
   }
 
   /* -------------------------------------------------- */
@@ -429,7 +354,6 @@ export class ViteConfigBuilder {
     private baseConfig(
       input: Record<string, string>,
       incremental: boolean,
-      viteCache?: any
     ): InlineConfig {
       const onwarn: WarningHandlerWithDefault = (warning, warn) => {
         if (warning.code === 'EMPTY_BUNDLE') return;
@@ -457,10 +381,7 @@ export class ViteConfigBuilder {
               ? true
               : undefined,
 
-          modulePreload:
-            isNodeTarget
-              ? false
-              : true,
+          modulePreload: !isNodeTarget,
 
           rolldownOptions: {
             input,
@@ -583,11 +504,9 @@ export class ViteConfigBuilder {
 
   createViteConfigForFiles(
     sourceFiles: string[],
-    testFilesOrCache?: string[] | any,
-    viteCache?: any
+    testFilesOrCache?: any,
   ): InlineConfig {
     const testFiles = Array.isArray(testFilesOrCache) ? testFilesOrCache : [];
-    const cache = Array.isArray(testFilesOrCache) ? viteCache : testFilesOrCache;
     const changedFiles = [...sourceFiles, ...testFiles];
     const updates = this.buildInputMap(changedFiles);
     this.inputMap = { ...this.inputMap, ...updates };
@@ -606,7 +525,6 @@ export class ViteConfigBuilder {
             this.baseConfig(
               this.inputMap,
               true,
-              cache,
             ),
           ),
         ),
@@ -798,10 +716,11 @@ export class ViteConfigBuilder {
       return this.pathAliases;
     }
 
-    this.pathAliases = {
-      ...(this.loadResolvedTsconfigData()?.aliases ?? {}),
-      ...this.createProjectBuildAliases(),
-    };
+    const tsconfigAliases = this.loadResolvedTsconfigData()?.aliases;
+    const projectAliases = this.createProjectBuildAliases();
+    this.pathAliases = tsconfigAliases
+      ? { ...tsconfigAliases, ...projectAliases }
+      : projectAliases;
     return this.pathAliases;
   }
 
@@ -883,45 +802,52 @@ export class ViteConfigBuilder {
     return null;
   }
 
+  private resolvePackageExportMapAliases(
+    exportMap: Record<string, unknown>,
+    packageName: string,
+    builtPackageRoot: string
+  ): Record<string, string> {
+    const aliases: Record<string, string> = {};
+    const rootEntry = this.resolvePackageExportTarget(
+      exportMap['.'] ?? exportMap,
+      builtPackageRoot
+    );
+    if (rootEntry) {
+      aliases[packageName] = rootEntry;
+    }
+
+    for (const [key, value] of Object.entries(exportMap)) {
+      if (key === '.' || !key.startsWith('./')) {
+        continue;
+      }
+      const resolvedTarget = this.resolvePackageExportTarget(value, builtPackageRoot);
+      if (resolvedTarget) {
+        aliases[`${packageName}/${key.slice(2)}`] = resolvedTarget;
+      }
+    }
+    return aliases;
+  }
+
   private resolveBuiltPackageAliases(
     packageName: string,
     builtPackageRoot: string,
     manifest: PackageManifest
   ): Record<string, string> {
-    const aliases: Record<string, string> = {};
     const exportsField = manifest.exports;
-
-    if (exportsField && typeof exportsField === 'object' && !Array.isArray(exportsField)) {
-      const exportMap = exportsField as Record<string, unknown>;
-
-      const rootEntry = this.resolvePackageExportTarget(
-        exportMap['.'] ?? exportMap,
+    const isExportMap =
+      !!exportsField &&
+      typeof exportsField === 'object' &&
+      !Array.isArray(exportsField);
+    let aliases: Record<string, string>;
+    if (isExportMap) {
+      aliases = this.resolvePackageExportMapAliases(
+        exportsField as Record<string, unknown>,
+        packageName,
         builtPackageRoot
       );
-      if (rootEntry) {
-        aliases[packageName] = rootEntry;
-      }
-
-      for (const [key, value] of Object.entries(exportMap)) {
-        if (key === '.' || !key.startsWith('./')) {
-          continue;
-        }
-
-        const resolvedTarget = this.resolvePackageExportTarget(
-          value,
-          builtPackageRoot
-        );
-        if (!resolvedTarget) {
-          continue;
-        }
-
-        aliases[`${packageName}/${key.slice(2)}`] = resolvedTarget;
-      }
     } else {
       const rootEntry = this.resolvePackageExportTarget(exportsField, builtPackageRoot);
-      if (rootEntry) {
-        aliases[packageName] = rootEntry;
-      }
+      aliases = rootEntry ? { [packageName]: rootEntry } : {};
     }
 
     if (!aliases[packageName]) {
@@ -938,33 +864,23 @@ export class ViteConfigBuilder {
     return aliases;
   }
 
-  private resolvePackageExportTarget(
-    target: unknown,
+  private resolveFirstExportTarget(
+    targets: unknown[],
     builtPackageRoot: string
   ): string | null {
-    if (!target) {
-      return null;
-    }
-
-    if (typeof target === 'string') {
-      return this.resolveBuiltFileTarget(target, builtPackageRoot);
-    }
-
-    if (Array.isArray(target)) {
-      for (const candidate of target) {
-        const resolved = this.resolvePackageExportTarget(candidate, builtPackageRoot);
-        if (resolved) {
-          return resolved;
-        }
+    for (const candidate of targets) {
+      const resolved = this.resolvePackageExportTarget(candidate, builtPackageRoot);
+      if (resolved) {
+        return resolved;
       }
-      return null;
     }
+    return null;
+  }
 
-    if (typeof target !== 'object') {
-      return null;
-    }
-
-    const record = target as Record<string, unknown>;
+  private resolveRecordExportTarget(
+    record: Record<string, unknown>,
+    builtPackageRoot: string
+  ): string | null {
     const preferredKeys = [
       'browser',
       'import',
@@ -975,26 +891,38 @@ export class ViteConfigBuilder {
       'node',
       'require',
     ];
-
     for (const key of preferredKeys) {
       if (!(key in record)) {
         continue;
       }
-
       const resolved = this.resolvePackageExportTarget(record[key], builtPackageRoot);
       if (resolved) {
         return resolved;
       }
     }
+    return this.resolveFirstExportTarget(Object.values(record), builtPackageRoot);
+  }
 
-    for (const value of Object.values(record)) {
-      const resolved = this.resolvePackageExportTarget(value, builtPackageRoot);
-      if (resolved) {
-        return resolved;
-      }
+  private resolvePackageExportTarget(
+    target: unknown,
+    builtPackageRoot: string
+  ): string | null {
+    if (!target) {
+      return null;
     }
-
-    return null;
+    if (typeof target === 'string') {
+      return this.resolveBuiltFileTarget(target, builtPackageRoot);
+    }
+    if (Array.isArray(target)) {
+      return this.resolveFirstExportTarget(target, builtPackageRoot);
+    }
+    if (typeof target !== 'object') {
+      return null;
+    }
+    return this.resolveRecordExportTarget(
+      target as Record<string, unknown>,
+      builtPackageRoot
+    );
   }
 
   private resolveBuiltFileTarget(

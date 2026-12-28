@@ -1,12 +1,12 @@
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 import { WebSocketServer, WebSocket } from 'ws';
-import http from 'http';
+import http from 'node:http';
 import JSONCleaner from './json-cleaner';
 import { Reporter } from './compound-reporter';
 import { HmrManager, HmrUpdate } from './hmr-manager';
 import { FileDiscoveryService } from './file-discovery-service';
 import { ViteJasmineConfig } from './vite-jasmine-config';
-import path from 'path';
+import path from 'node:path';
 import { logger } from './logger';
 import { WebSocketMessages } from './log-messages';
 import { isTestSessionUpgrade } from './local-test-server';

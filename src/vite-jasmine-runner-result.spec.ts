@@ -1,5 +1,5 @@
-import fs from 'fs';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
 
 describe('ViteJasmineRunner Node result boundary', () => {
   it('maps Node ExecutionResult to an exit code at the runner boundary', () => {

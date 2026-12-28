@@ -1,5 +1,5 @@
-import fs from 'fs';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
 
 describe('HMR new spec contract', () => {
   it('awaits the rebuild before completing a file-add operation', () => {

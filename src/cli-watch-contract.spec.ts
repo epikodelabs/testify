@@ -1,5 +1,5 @@
-import fs from 'fs';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
 
 describe('Testify CLI watch contract', () => {
   it('makes watch mode explicit through --watch only', () => {

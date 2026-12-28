@@ -1,8 +1,8 @@
-import fs from 'fs';
-import path from 'path';
-import { createRequire } from 'module';
-import { pathToFileURL } from 'url';
-import util from 'util';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import util from 'node:util';
 import { registerTestifyRelativeResolver } from './node-relative-resolver';
 import { logger } from './logger';
 import { JasmineCLIMessages } from './log-messages';

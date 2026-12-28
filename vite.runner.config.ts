@@ -1,7 +1,7 @@
-import fs from 'fs';
-import path from 'path';
-import { builtinModules } from 'module';
-import { fileURLToPath } from 'url';
+import fs from 'node:fs';
+import path from 'node:path';
+import { builtinModules } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
 const configFilePath = fileURLToPath(import.meta.url);

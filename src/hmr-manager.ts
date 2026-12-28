@@ -1,7 +1,7 @@
-import * as fs from 'fs';
-import * as path from 'path';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { FSWatcher, watch } from 'chokidar';
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 import { ViteJasmineConfig } from './vite-jasmine-config';
 import { capitalize, norm } from './utils';
 import { ViteConfigBuilder } from './vite-config-builder';

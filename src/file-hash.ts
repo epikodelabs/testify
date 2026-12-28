@@ -1,5 +1,5 @@
-import { readFileSync } from 'fs';
-import { crc32 } from 'zlib';
+import { readFileSync } from 'node:fs';
+import { crc32 } from 'node:zlib';
 
 /** Fast non-cryptographic content hash (CRC32, 8 lowercase hex digits). */
 export function hashBuffer(content: Buffer | string): string {

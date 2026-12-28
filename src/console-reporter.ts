@@ -1,6 +1,6 @@
-import util from 'util';
-import fs from 'fs';
-import path from 'path';
+import util from 'node:util';
+import fs from 'node:fs';
+import path from 'node:path';
 import jasmineCore from 'jasmine-core';
 import { logger } from './logger';
 import { visibleWidth, ANSI_FULL_REGEX, normalizeStackTrace, formatDurationWithUnit } from './utils';
@@ -100,7 +100,7 @@ export class ConsoleReporter {
   private skippedSpecs: any[];
   private startTime: number;
   private runStartedAt = '';
-  private config: any | null = null;
+  private config: any = null;
   private envInfo: EnvironmentInfo | null;
   private rootSuite: TestSuite;
   private currentSuite: TestSuite | null;

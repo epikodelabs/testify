@@ -1,5 +1,5 @@
-import fs from 'fs';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
 
 describe('HMR source/test classification', () => {
   it('classifies specs by filename when srcDirs and testDirs overlap', () => {

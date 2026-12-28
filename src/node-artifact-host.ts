@@ -1,11 +1,11 @@
-import * as fs from 'fs';
-import * as path from 'path';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import {
   createRequire,
-} from 'module';
+} from 'node:module';
 import {
   pathToFileURL,
-} from 'url';
+} from 'node:url';
 import type {
   ViteJasmineConfig,
 } from './vite-jasmine-config';

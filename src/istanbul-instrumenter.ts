@@ -1,6 +1,6 @@
 import { ViteJasmineConfig } from "./vite-jasmine-config";
-import * as fs from "fs";
-import path from "path";
+import * as fs from 'node:fs';
+import path from 'node:path';
 import { createInstrumenter } from "istanbul-lib-instrument";
 
 export interface InstrumenterOptions {

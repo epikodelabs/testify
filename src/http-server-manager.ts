@@ -1,10 +1,10 @@
-import * as http from 'http';
-import * as fs from 'fs';
-import * as path from 'path';
-import { fileURLToPath } from 'url';
-import { parse } from 'url';
-import { createServer } from 'http';
-import { extname } from 'path';
+import * as http from 'node:http';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parse } from 'node:url';
+import { createServer } from 'node:http';
+import { extname } from 'node:path';
 import { ViteJasmineConfig } from './vite-jasmine-config';
 import { EXIT_CODES, ExitCodeError } from './exit-codes';
 import { norm } from './utils';

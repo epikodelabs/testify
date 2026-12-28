@@ -1,5 +1,5 @@
-import fs from 'fs';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
 
 describe('Node generated ESM artifacts', () => {
   it('uses .mjs for the generated Testify runner', () => {

@@ -1,5 +1,5 @@
-import fs from 'fs';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
 
 describe('HMR removed spec contract', () => {
   it('emits test-remove for a deleted spec instead of asking browser to import it', () => {
