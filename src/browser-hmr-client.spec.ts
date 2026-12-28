@@ -51,7 +51,7 @@ describe('browser HMR registration boundary', () => {
 
   it('generates syntactically valid browser JavaScript', () => {
     expect(
-      () => new Function(source),
+      () => new Function(source), // NOSONAR - test evaluates generated browser source
     ).not.toThrow();
   });
 
@@ -65,7 +65,7 @@ describe('browser HMR registration boundary', () => {
       loadSpecs: jasmine.createSpy('loadSpecs').and.returnValue(loading),
       jasmine: { getEnv: () => ({ topSuite }) },
     };
-    const client = new Function('window', source + '\nreturn window.HMRClient;')(browser);
+    const client = new Function('window', source + '\nreturn window.HMRClient;')(browser); // NOSONAR - test evaluates generated browser source
 
     const connected = client.handleMessage({ type: 'hmr:connected', specFiles: ['sample.spec.ts'] });
     const update = client.handleMessage({

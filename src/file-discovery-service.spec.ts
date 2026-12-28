@@ -63,7 +63,7 @@ describe('FileDiscoveryService', () => {
       const result = await service.discoverAllSources();
 
       expect(result.srcFiles.map(file => path.basename(file))).toEqual(['entry.ts']);
-      expect(result.specFiles.map(file => path.basename(file)).sort()).toEqual([
+      expect(result.specFiles.map(file => path.basename(file)).sort((a, b) => a.localeCompare(b))).toEqual([
         'entry.spec.ts',
         'entry.test.ts',
       ]);
@@ -153,7 +153,7 @@ describe('FileDiscoveryService', () => {
         result.specFiles.map(
           (file) =>
             path.basename(file),
-        ).sort(),
+        ).sort((a, b) => a.localeCompare(b)),
       ).toEqual([
         'browser.spec.ts',
         'env-marked-node.spec.ts',
@@ -163,7 +163,7 @@ describe('FileDiscoveryService', () => {
         result.srcFiles.map(
           (file) =>
             path.basename(file),
-        ).sort(),
+        ).sort((a, b) => a.localeCompare(b)),
       ).toEqual([
         'browser.ts',
       ]);
@@ -217,7 +217,7 @@ describe('FileDiscoveryService', () => {
         result.specFiles.map(
           (file) =>
             path.basename(file),
-        ).sort(),
+        ).sort((a, b) => a.localeCompare(b)),
       ).toEqual([
         'browser.spec.ts',
         'node-only.spec.ts',
@@ -286,7 +286,7 @@ describe('FileDiscoveryService', () => {
         result.srcFiles.map(
           (file) =>
             path.basename(file),
-        ).sort(),
+        ).sort((a, b) => a.localeCompare(b)),
       ).toEqual([
         'dep.ts',
         'entry.ts',
@@ -366,7 +366,7 @@ describe('FileDiscoveryService', () => {
         result.srcFiles.map(
           (file) =>
             path.basename(file),
-        ).sort(),
+        ).sort((a, b) => a.localeCompare(b)),
       ).toEqual([
         'entry.ts',
         'index.ts',
@@ -469,7 +469,7 @@ describe('FileDiscoveryService', () => {
         result.srcFiles.map(
           (file) =>
             path.basename(file),
-        ).sort(),
+        ).sort((a, b) => a.localeCompare(b)),
       ).toEqual([
         'ok-a.ts',
         'ok-b.ts',

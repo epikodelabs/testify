@@ -715,7 +715,7 @@ describe('ConsoleReporter output sink', () => {
       // execution dots disappeared from the TEST RESULTS table entirely.
       expect(row).toContain('2 specs');
       expect(row).toContain(`${SYMBOLS.passed}${SYMBOLS.passed}`);
-      expect(renderTerminalPanel(' ', [' ', line], 'green', true).split('\n').length).toBe(5);
+      expect(renderTerminalPanel(' ', [' ', line], 'green', true).split('\n')).toHaveSize(5);
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: originalColumns, configurable: true });
       if (originalForceColor === undefined) delete process.env.FORCE_COLOR;

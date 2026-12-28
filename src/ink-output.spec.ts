@@ -85,7 +85,7 @@ describe('startLiveTerminalView', () => {
     const view = startLiveTerminalView('a\nb');
     writes.length = 0;
     view.update('a\nb');
-    expect(writes.length).toBe(0);
+    expect(writes).toHaveSize(0);
     view.stop(true);
   });
 
@@ -111,7 +111,7 @@ describe('startLiveTerminalView', () => {
     expect(view.update('anything\nelse')).toBe(false);
     expect(view.replace('new\nsurface')).toBe(false);
     view.stop(false);
-    expect(writes.length).toBe(0);
+    expect(writes).toHaveSize(0);
   });
 
   it('stops editing without erasing when the viewport shrank under the frame', () => {

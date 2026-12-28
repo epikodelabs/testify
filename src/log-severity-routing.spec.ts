@@ -11,21 +11,50 @@ function collectSeverityMessages(
   marker: '%warn%' | '%error%',
 ): SeverityMessage[] {
   const messages: SeverityMessage[] = [];
-  const groupPattern = /export const (\w+)\s*=\s*\{(.*?)^\};/gms;
+  const lines = source.split(/\r?\n/);
 
-  for (const groupMatch of source.matchAll(groupPattern)) {
+  let index = 0;
+  while (index < lines.length) {
+    const groupMatch = /^export const (\w+)\s*=\s*\{/.exec(lines[index]);
+    if (!groupMatch) {
+      index++;
+      continue;
+    }
     const group = groupMatch[1];
-    const body = groupMatch[2];
-    if (!group || !body) continue;
+    if (!group) {
+      index++;
+      continue;
+    }
 
-    const messagePattern = /^\s{2}(\w+):.*?(?=^\s{2}\w+:|\s*$)/gms;
-    for (const messageMatch of body.matchAll(messagePattern)) {
-      const key = messageMatch[1];
-      const definition = messageMatch[0];
-      if (key && definition.includes(marker)) {
-        messages.push({ group, key });
+    let currentKey: string | null = null;
+    let definitionLines: string[] = [];
+    const flush = () => {
+      if (
+        currentKey !== null &&
+        definitionLines.join('\n').includes(marker)
+      ) {
+        messages.push({ group, key: currentKey });
+      }
+    };
+
+    let nextIndex = index + 1;
+    for (; nextIndex < lines.length; nextIndex++) {
+      const line = lines[nextIndex];
+      if (/^\};/.test(line)) {
+        nextIndex++;
+        break;
+      }
+      const keyMatch = /^ {2}(\w+):/.exec(line);
+      if (keyMatch && keyMatch[1]) {
+        flush();
+        currentKey = keyMatch[1];
+        definitionLines = [line];
+      } else if (currentKey !== null) {
+        definitionLines.push(line);
       }
     }
+    flush();
+    index = nextIndex;
   }
 
   return messages;

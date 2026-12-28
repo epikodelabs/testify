@@ -47,7 +47,7 @@ describe('Testify CLI flags', () => {
     spyOn(ConfigManager, 'loadViteJasmineBrowserConfig').and.returnValue(baseConfig());
     spyOn(ProcessLock.prototype, 'acquire').and.resolveTo(undefined);
     spyOn(ProcessLock.prototype, 'releaseSync').and.stub();
-    spyOn(ProcessLock.prototype, 'getPidFilePath').and.returnValue('/tmp/testify.pid');
+    spyOn(ProcessLock.prototype, 'getPidFilePath').and.returnValue('testify.pid');
   });
 
   afterEach(() => {

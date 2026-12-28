@@ -9,7 +9,7 @@ function loadInstaller(): (
   const source =
     getBrowserPlaygroundRuntimeSource();
 
-  return new Function(
+  return new Function( // NOSONAR - test evaluates generated browser source
     `${source}\nreturn installTestifyPlayground;`,
   )();
 }
@@ -44,7 +44,7 @@ describe('Browser Playground runtime', () => {
 
       plan.tests = () => descriptors;
       plan.filter = (predicate: any) => {
-        const selected = descriptors.filter(predicate);
+        const selected = descriptors.filter((test) => predicate(test));
         return createPlan(
           selected.map((test) => test.id),
           source,
@@ -430,7 +430,7 @@ describe('Browser Playground runtime', () => {
       getBrowserPlaygroundRuntimeSource();
 
     expect(
-      () => new Function(source),
+      () => new Function(source), // NOSONAR - test evaluates generated browser source
     ).not.toThrow();
   });
 });

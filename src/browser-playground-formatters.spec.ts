@@ -12,7 +12,7 @@ describe('Testify Playground DevTools formatters', () => {
     const source =
       getBrowserPlaygroundFormattersSource();
 
-    const install = new Function(
+    const install = new Function( // NOSONAR - test evaluates generated browser source
       source +
         '\nreturn installTestifyPlaygroundFormatters;',
     )();
@@ -32,7 +32,7 @@ describe('Testify Playground DevTools formatters', () => {
   it('generates syntactically valid browser JavaScript', () => {
     expect(
       () =>
-        new Function(
+        new Function( // NOSONAR - test evaluates generated browser source
           getBrowserPlaygroundFormattersSource(),
         ),
     ).not.toThrow();

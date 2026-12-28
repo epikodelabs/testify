@@ -86,7 +86,7 @@ describe('Browser runtime', () => {
 
   it('generates syntactically valid browser JavaScript', () => {
     expect(
-      () => new Function(source),
+      () => new Function(source), // NOSONAR - test evaluates generated browser source
     ).not.toThrow();
   });
 });

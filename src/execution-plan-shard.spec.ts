@@ -58,9 +58,9 @@ describe('ExecutionPlan sharding', () => {
       partitions.flatMap(
         (part) =>
           part.specIds,
-      ).sort(),
+      ).sort((a, b) => a.localeCompare(b)),
     ).toEqual(
-      [...plan.specIds].sort(),
+      [...plan.specIds].sort((a, b) => a.localeCompare(b)),
     );
   });
 });

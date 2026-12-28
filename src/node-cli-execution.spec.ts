@@ -38,7 +38,7 @@ describe('Node CLI execution', () => {
       const execution = new NodeCliExecution();
       const { result } = await execution.run(file, reporter, { suppressConsoleLogs: true });
       expect(result.passed).toBe(1024);
-      expect(result.specResults.length).toBe(1024);
+      expect(result.specResults).toHaveSize(1024);
       expect(reporter.jasmineStarted).toHaveBeenCalledBefore(reporter.specDone);
       expect(reporter.specDone).toHaveBeenCalledBefore(reporter.jasmineDone);
       expect(stdout).not.toHaveBeenCalled();

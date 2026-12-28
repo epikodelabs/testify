@@ -12,6 +12,11 @@ import { ANSI_FULL_REGEX } from './utils';
  */
 
 const stripAnsi = (line: string): string => line.replace(ANSI_FULL_REGEX, '');
+const ESCAPE_CHAR = String.fromCharCode(27);
+const ESCAPE_SEQUENCE_PREFIX = new RegExp(
+  `^${ESCAPE_CHAR}(?:\\[[ -?]*[@-~]|[A-Za-z0-9])`,
+);
+const CSI_SEQUENCE = new RegExp(`^${ESCAPE_CHAR}\\[([0-9]*)([AJKC])$`);
 
 /** A minimal ANSI screen: the exact escape vocabulary the live writers use. */
 class VirtualScreen {
@@ -36,8 +41,8 @@ class VirtualScreen {
     let index = 0;
     while (index < data.length) {
       const char = data[index];
-      if (char === '\x1b') {
-        const match = /^\x1b(\[[0-?]*[ -/]*[@-~]|[A-Za-z0-9])/.exec(
+      if (char === ESCAPE_CHAR) {
+        const match = ESCAPE_SEQUENCE_PREFIX.exec(
           data.slice(index),
         );
         if (match) {
@@ -106,9 +111,9 @@ class VirtualScreen {
       this.col = this.savedCol;
       return;
     }
-    const csi = /^\x1b\[([0-9]*)([AJKC])$/.exec(sequence);
+    const csi = CSI_SEQUENCE.exec(sequence);
     if (!csi) return; // SGR and other sequences never move the cursor here.
-    const count = csi[1] === '' ? 1 : parseInt(csi[1], 10);
+    const count = csi[1] === '' ? 1 : Number.parseInt(csi[1], 10);
     if (csi[2] === 'A') {
       this.row = Math.max(this.viewportTop, this.row - count);
       return;
@@ -131,7 +136,7 @@ class VirtualScreen {
   visible(includeScrollback = false): string[] {
     return this.lines
       .slice(includeScrollback ? 0 : this.viewportTop)
-      .map((line) => stripAnsi(line).replace(/\s+$/, ''));
+      .map((line) => stripAnsi(line).trimEnd());
   }
 }
 
@@ -273,8 +278,8 @@ describe('live panel layout replay', () => {
       process.stdout.write(fullFrame.join('\n'));
       const after = replay();
       assertNoRepeatedLines(after);
-      expect(after.filter((line) => line.startsWith('╭')).length).toBe(1);
-      expect(after.filter((line) => line === 'row 21').length).toBe(1);
+      expect(after.filter((line) => line.startsWith('╭'))).toHaveSize(1);
+      expect(after.filter((line) => line === 'row 21')).toHaveSize(1);
     });
 
     it('neither rewrites nor duplicates a frame the viewport shrank beneath', () => {
@@ -309,7 +314,7 @@ describe('live panel layout replay', () => {
       const visible = screen.visible();
       assertNoRepeatedLines(visible);
       const titles = visible.filter((line) => line.includes('TEST RESULTS'));
-      expect(titles.length).toBe(1);
+      expect(titles).toHaveSize(1);
       const currentTop = visible.findIndex((line) => line.startsWith('╭'));
       if (topBorderRow === null) {
         expect(currentTop).toBeGreaterThanOrEqual(0);
@@ -362,7 +367,7 @@ describe('live panel layout replay', () => {
         expect(rows[meter - 2]).toContain('Node suite');
         expect(rows[meter - 1]).toMatch(/^├─+┤$/);
         expect(rows[meter + 1]).toMatch(/^╰─+╯$/);
-        expect(rows.filter(row => row.includes('PROGRESS')).length).toBe(1);
+        expect(rows.filter(row => row.includes('PROGRESS'))).toHaveSize(1);
       } finally {
         reporter.jasmineDone({ overallStatus: 'passed', totalTime: 100 });
         jasmine.clock().uninstall();
@@ -393,7 +398,7 @@ describe('live panel layout replay', () => {
           reporter.suiteDone(suite);
           jasmine.clock().tick(75);
           const rows = screen.visible(true);
-          expect(rows.filter(row => row.includes('PROGRESS')).length).toBe(1);
+          expect(rows.filter(row => row.includes('PROGRESS'))).toHaveSize(1);
           expect(rows.at(-2)).toContain(`PROGRESS ${index + 1}/${specs.length}`);
         }
       } finally {
@@ -401,7 +406,7 @@ describe('live panel layout replay', () => {
         jasmine.clock().uninstall();
       }
       expect(screen.visible(true).join('\n')).not.toContain('PROGRESS');
-      expect(screen.visible(true).filter(row => row.includes('Node suite')).length).toBe(suites.length);
+      expect(screen.visible(true).filter(row => row.includes('Node suite'))).toHaveSize(suites.length);
     });
 
     it('closes at the original table width on interrupt after a resize', () => {
@@ -490,8 +495,8 @@ describe('live panel layout replay', () => {
       const visible = screen.visible();
       for (const suite of catalog.suites) {
         expect(
-          visible.filter((line) => line.includes(suite.description)).length,
-        ).toBe(1);
+          visible.filter((line) => line.includes(suite.description)),
+        ).toHaveSize(1);
       }
 
       reporter.jasmineDone({ overallStatus: 'passed', totalTime: 6 });
