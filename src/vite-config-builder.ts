@@ -331,7 +331,7 @@ export class ViteConfigBuilder {
     };
 
     const baseSrc = matchDir(srcDirs) ?? srcDirs[0] ?? norm(path.resolve('./src'));
-    const baseTest = matchDir(testDirs) ?? testDirs[0] ?? baseSrc;
+    const baseTest = matchDir(testDirs);
     const base = baseTest ?? baseSrc;
 
     const relativePath = path.relative(base, normalizedPath);
