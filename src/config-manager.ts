@@ -55,6 +55,7 @@ export class ConfigManager {
       testDirs: [rel(testAbsolute)],            // ["./tests"]
       exclude: ["**/node_modules/**"],
       preserveOutputs: false,
+      noCache: false,
       outDir: rel(outAbsolute),                 // "./dist/.vite-jasmine-build"
       browser: 'chrome',
       headless: false,

@@ -270,6 +270,7 @@ This is useful when you want to debug one test file directly without running the
 | `--seed <n>` | Set the randomization seed |
 | `--silent`, `--quiet` | Suppress console logs in Node.js mode |
 | `--preserve` | Preserve generated outputs instead of regenerating them |
+| `--no-cache` | Rebuild all files and run the complete suite without caches |
 | `--help` | Display CLI help |
 
 ### Exit codes

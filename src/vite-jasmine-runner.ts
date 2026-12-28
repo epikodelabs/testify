@@ -583,7 +583,8 @@ export class ViteJasmineRunner extends EventEmitter {
           const abs = norm(path.resolve(file));
           const crc32 = fileCrcs.get(abs) ?? (fs.existsSync(file) ? hashFile(file) : 'missing');
           const depHashes: Record<string, string> = {};
-          const deps = [...(specDependencies.get(abs) ?? new Set<string>())].sort();
+          const deps = [...(specDependencies.get(abs) ?? new Set<string>())]
+            .sort((a, b) => a.localeCompare(b));
           for (const dep of deps) {
             const depRel = displayPath(dep);
             const depAbs = norm(path.resolve(dep));

@@ -97,7 +97,7 @@ export function createBuildCacheSignature(config: ViteJasmineConfig): string {
   const viteConfig = trySerialize(config.viteConfig ?? null);
   if (viteConfig === null) {
     // Non-serializable user configs cannot be compared reliably across runs.
-    return `uncacheable:${Date.now()}:${Math.random()}`;
+    return `uncacheable:${Date.now()}:${process.hrtime.bigint()}`;
   }
 
   const cwd = process.cwd();

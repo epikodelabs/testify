@@ -16,6 +16,7 @@
   "coverage": false,
   "suppressConsoleLogs": true,
   "preserveOutputs": false,
+  "noCache": false,
   "viteConfig": {
     "build": {
       "rolldownOptions": {

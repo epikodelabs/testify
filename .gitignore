@@ -1,5 +1,6 @@
 dist
 coverage
+.scannerwork/
 .idea/
 .DS_Store
 node_modules/
@@ -7,3 +8,4 @@ tags
 sauce_connect.log
 yarn.lock
 .envrc
+sonar-project.properties
