@@ -4,7 +4,11 @@ import type {
 import type {
   ExecutionGlobalFailure,
   ExecutionResult,
+  ExecutionSpecResult,
 } from './execution-result';
+import type {
+  ResultCacheReplayInput,
+} from './result-cache';
 import type {
   ViteJasmineConfig,
 } from './vite-jasmine-config';
@@ -56,6 +60,8 @@ export class NodeTestRunner {
     NodeExecutionHost;
 
   private isRunning = false;
+  private resultCacheInput: ResultCacheReplayInput | undefined;
+  private lastResultCacheEntries: Record<string, ExecutionSpecResult[]> | null = null;
 
   constructor(
     config: ViteJasmineConfig,
@@ -82,8 +88,21 @@ export class NodeTestRunner {
       );
   }
 
-  generateTestRunner(selectedSpecFiles?: string[]): void {
-    this.artifacts.generate(selectedSpecFiles);
+  generateTestRunner(
+    selectedSpecFiles?: string[],
+    specSources?: Record<string, string>,
+  ): void {
+    this.artifacts.generate(selectedSpecFiles, specSources);
+  }
+
+  setResultCacheInput(input: ResultCacheReplayInput | undefined): void {
+    this.resultCacheInput = input;
+  }
+
+  consumeResultCacheEntries(): Record<string, ExecutionSpecResult[]> | null {
+    const entries = this.lastResultCacheEntries;
+    this.lastResultCacheEntries = null;
+    return entries;
   }
 
   recordGlobalFailure(
@@ -179,6 +198,7 @@ export class NodeTestRunner {
     }
 
     this.isRunning = true;
+    this.lastResultCacheEntries = null;
 
     try {
       logger.preparationStep(
@@ -203,8 +223,16 @@ export class NodeTestRunner {
                 this.selector,
               isolate: this.options.isolate,
               coverage: this.options.coverage,
+              resultCacheEntries: this.resultCacheInput,
             },
           );
+
+      const cacheEntries = (result as any).__testifyResultCacheEntries;
+      delete (result as any).__testifyResultCacheEntries;
+      this.lastResultCacheEntries =
+        cacheEntries && typeof cacheEntries === 'object'
+          ? cacheEntries
+          : null;
 
       this.mergeExternalGlobalFailures(
         result,

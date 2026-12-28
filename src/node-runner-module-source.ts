@@ -29,6 +29,9 @@ import {
 import {
   getEmbeddedNameHelperSource,
 } from './embedded-source';
+import {
+  getEmbeddedResultCacheRuntimeSource,
+} from './result-cache';
 
 export interface NodeRunnerModuleSourceOptions {
   jasmineCoreUrl: string;
@@ -84,6 +87,9 @@ export function createNodeRunnerModuleSource(
   const runnerSessionSource =
     getEmbeddedRunnerSessionSource();
 
+  const resultCacheRuntimeSource =
+    getEmbeddedResultCacheRuntimeSource();
+
   return `// Auto-generated in-process Jasmine test runner
 ${nameHelperSource}
 
@@ -105,7 +111,9 @@ ${planningEngineSource}
 
 ${runnerSessionSource}
 
-export async function run(reporter, selector) {
+${resultCacheRuntimeSource}
+
+export async function run(reporter, selector, resultCache) {
   const jasmineCore =
     await import(
       ${JSON.stringify("JASMINE_CORE_URL_PLACEHOLDER")}
@@ -114,10 +122,20 @@ export async function run(reporter, selector) {
   const jasmineRequire =
     jasmineCore.default;
 
+  const cachedState = {
+    cachedById: {},
+    cachedResults: [],
+  };
+  const effectiveReporter =
+    createCachedResultReporter(
+      reporter,
+      cachedState,
+    );
+
   const jasmineRuntime =
     initializeNodeJasmineEnvironment(
       jasmineRequire,
-      { reporter },
+      { reporter: effectiveReporter },
     );
 
   const {
@@ -134,10 +152,39 @@ ${perSpecTimeoutLine}
   const runNonce =
     new URL(import.meta.url).search;
 
+  const specFileOwnership = {};
+  const __testifyCaptureSpecFile = async (file, load) => {
+    const before = new Set(
+      utils.getCatalog().specs.map((spec) => spec.id),
+    );
+    await load();
+    for (const spec of utils.getCatalog().specs) {
+      if (!before.has(spec.id)) {
+        specFileOwnership[spec.id] = file;
+      }
+    }
+  };
+
 ${imports}
 
-  const catalog =
+  const rawCatalog =
     utils.getCatalog();
+  const catalog = {
+    ...rawCatalog,
+    specs: rawCatalog.specs.map((spec) =>
+      specFileOwnership[spec.id]
+        ? { ...spec, file: specFileOwnership[spec.id] }
+        : spec,
+    ),
+  };
+
+  Object.assign(
+    cachedState,
+    mapCachedResultsToCatalog(
+      catalog,
+      resultCache,
+    ),
+  );
 
   if (
     typeof reporter?.setCatalog ===
@@ -158,11 +205,49 @@ ${imports}
     new RunnerSession(
       () => catalog,
       {
-        execute: (plan) =>
-          executeNodePlan(
-            jasmineEnv,
-            plan,
-          ),
+        execute: async (plan) => {
+          const cachedIds = new Set(
+            Object.keys(cachedState.cachedById),
+          );
+          const livePlan =
+            cachedIds.size === 0
+              ? plan
+              : {
+                  ...plan,
+                  specIds: plan.specIds.filter(
+                    (id) => !cachedIds.has(id),
+                  ),
+                };
+          const liveResult =
+            await executeNodePlan(
+              jasmineEnv,
+              livePlan,
+            );
+          const combinedSpecResults =
+            cachedState.cachedResults.length === 0
+              ? liveResult.specResults
+              : [
+                  ...liveResult.specResults,
+                  ...cachedState.cachedResults,
+                ];
+          const result =
+            cachedState.cachedResults.length === 0
+              ? liveResult
+              : summarizeExecutionResults(
+                  combinedSpecResults,
+                  {
+                    duration: liveResult.duration,
+                    globalFailures: liveResult.globalFailures,
+                    exitCode: liveResult.exitCode,
+                  },
+                );
+          result.__testifyResultCacheEntries =
+            collectResultCacheEntries(
+              catalog,
+              combinedSpecResults,
+            );
+          return result;
+        },
       },
       () => ({
         random:
