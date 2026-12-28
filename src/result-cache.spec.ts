@@ -1,0 +1,72 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import {
+  createResultCacheFileName,
+  isResultCacheFileName,
+  loadResultCache,
+  saveResultCache,
+  type ResultCacheManifest,
+} from './result-cache';
+
+describe('Result cache', () => {
+  it('names result cache files with date and time', () => {
+    const name = createResultCacheFileName(
+      new Date(2026, 11, 28, 9, 5, 7, 42),
+    );
+    expect(name).toBe('.testify-result-cache-2026-12-28_09-05-07-042.json');
+    expect(isResultCacheFileName(name)).toBeTrue();
+    expect(isResultCacheFileName('.testify-result-cache.json')).toBeTrue();
+    expect(isResultCacheFileName('testify-2026-12-28_09-05-07-042.log')).toBeFalse();
+  });
+
+  it('normalizes filenames and keys when saving and loading', () => {
+    const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-result-cache-'));
+    try {
+      const manifest: ResultCacheManifest = {
+        version: 1,
+        configSignature: 'sig',
+        specs: {
+          'src\\specs\\sample.spec.ts': {
+            crc32: '12345678',
+            dependencies: { 'src\\value.ts': 'abcdef12' },
+            duration: '2ms',
+            result: 'passed',
+            specResults: [
+              {
+                id: 'spec0',
+                description: 'works',
+                fullName: 'sample works',
+                status: 'passed',
+                duration: 2,
+                file: 'src\\specs\\sample.spec.ts',
+                filename: 'C:\\project\\src\\specs\\sample.spec.ts',
+              } as any,
+            ],
+          },
+        },
+      };
+
+      saveResultCache(outDir, manifest);
+
+      const cacheName = fs.readdirSync(outDir).find((name) =>
+        isResultCacheFileName(name),
+      )!;
+      const raw = JSON.parse(fs.readFileSync(path.join(outDir, cacheName), 'utf8'));
+      expect(Object.keys(raw.specs)).toEqual(['src/specs/sample.spec.ts']);
+      expect(Object.keys(raw.specs['src/specs/sample.spec.ts'].dependencies)).toEqual([
+        'src/value.ts',
+      ]);
+
+      const loaded = loadResultCache(outDir)!;
+      const entry = loaded.specs['src/specs/sample.spec.ts'];
+      expect(entry.dependencies).toEqual({ 'src/value.ts': 'abcdef12' });
+      expect((entry.specResults[0] as any).file).toBe('src/specs/sample.spec.ts');
+      expect((entry.specResults[0] as any).filename).toBe(
+        'C:/project/src/specs/sample.spec.ts',
+      );
+    } finally {
+      fs.rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+});

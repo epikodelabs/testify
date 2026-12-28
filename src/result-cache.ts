@@ -3,11 +3,14 @@ import path from 'node:path';
 import { createBuildCacheSignature } from './build-cache';
 import { hashBuffer } from './file-hash';
 import { logger } from './logger';
+import { norm } from './utils';
 import type { ExecutionSpecResult } from './execution-result';
 import type { ViteJasmineConfig } from './vite-jasmine-config';
 
 export const RESULT_CACHE_FILE_NAME = '.testify-result-cache.json';
 export const RESULT_CACHE_VERSION = 1;
+const RESULT_CACHE_FILE_PATTERN =
+  /^\.testify-result-cache-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}-\d{3}\.json$/;
 
 export interface ResultCacheEntry {
   crc32: string;
@@ -29,8 +32,34 @@ export interface ResultCacheReplayEntry {
 
 export type ResultCacheReplayInput = Record<string, ResultCacheReplayEntry>;
 
-export function getResultCachePath(outDir: string): string {
-  return path.join(outDir, RESULT_CACHE_FILE_NAME);
+export function createResultCacheFileName(date = new Date()): string {
+  const pad = (value: number, length = 2) => String(value).padStart(length, '0');
+  const stamp = [
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
+    `${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())}-${pad(date.getMilliseconds(), 3)}`,
+  ].join('_');
+  return `.testify-result-cache-${stamp}.json`;
+}
+
+export function isResultCacheFileName(name: string): boolean {
+  return name === RESULT_CACHE_FILE_NAME || RESULT_CACHE_FILE_PATTERN.test(name);
+}
+
+export function getResultCachePath(outDir: string, date = new Date()): string {
+  return path.join(outDir, createResultCacheFileName(date));
+}
+
+function findLatestResultCachePath(outDir: string): string | null {
+  if (!fs.existsSync(outDir)) return null;
+  const candidates = fs
+    .readdirSync(outDir)
+    .filter((name) => isResultCacheFileName(name))
+    .map((name) => {
+      const filePath = path.join(outDir, name);
+      return { filePath, mtimeMs: fs.statSync(filePath).mtimeMs, name };
+    })
+    .sort((left, right) => right.mtimeMs - left.mtimeMs || right.name.localeCompare(left.name));
+  return candidates[0]?.filePath ?? null;
 }
 
 export function isResultCacheEnabled(config: ViteJasmineConfig): boolean {
@@ -77,9 +106,41 @@ function isValidEntry(entry: unknown): entry is ResultCacheEntry {
   );
 }
 
+function normalizeResultFilenames(result: ExecutionSpecResult): ExecutionSpecResult {
+  const normalized: ExecutionSpecResult & { filename?: unknown; file?: string } = { ...result };
+  if (typeof normalized.file === 'string') {
+    normalized.file = norm(normalized.file);
+  }
+  if (typeof normalized.filename === 'string') {
+    normalized.filename = norm(normalized.filename);
+  }
+  return normalized;
+}
+
+function normalizeResultCacheManifest(manifest: ResultCacheManifest): ResultCacheManifest {
+  const specs: Record<string, ResultCacheEntry> = {};
+  for (const [file, entry] of Object.entries(manifest.specs)) {
+    const dependencies: Record<string, string> = {};
+    for (const [dependency, crc32] of Object.entries(entry.dependencies ?? {})) {
+      dependencies[norm(dependency)] = crc32;
+    }
+    specs[norm(file)] = {
+      ...entry,
+      dependencies,
+      specResults: Array.isArray(entry.specResults)
+        ? entry.specResults.map(normalizeResultFilenames)
+        : entry.specResults,
+    };
+  }
+  return {
+    ...manifest,
+    specs,
+  };
+}
+
 export function loadResultCache(outDir: string): ResultCacheManifest | null {
-  const cachePath = getResultCachePath(outDir);
-  if (!fs.existsSync(cachePath)) return null;
+  const cachePath = findLatestResultCachePath(outDir);
+  if (!cachePath) return null;
 
   try {
     const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
@@ -90,7 +151,7 @@ export function loadResultCache(outDir: string): ResultCacheManifest | null {
     for (const entry of Object.values(parsed.specs)) {
       if (!isValidEntry(entry)) return null;
     }
-    return parsed as ResultCacheManifest;
+    return normalizeResultCacheManifest(parsed as ResultCacheManifest);
   } catch (error) {
     logger.warn(
       `Ignoring unreadable result cache: ${error instanceof Error ? error.message : String(error)}`
@@ -105,9 +166,10 @@ export function saveResultCache(
 ): void {
   try {
     fs.mkdirSync(outDir, { recursive: true });
+    const normalized = normalizeResultCacheManifest(manifest);
     fs.writeFileSync(
       getResultCachePath(outDir),
-      JSON.stringify(manifest, null, 2),
+      JSON.stringify(normalized, null, 2),
       'utf8'
     );
   } catch (error) {
@@ -122,53 +184,61 @@ export function saveResultCache(
  * spec results against the current Jasmine catalog and let live execution
  * skip those specs while still replaying their results to the reporter.
  */
-function mapCachedResultsToCatalog(catalog: any, resultCacheEntries: any) {
+function groupCatalogSpecsByFile(catalog: any): Record<string, any[]> {
   const specsByFile: Record<string, any[]> = {};
   for (const spec of catalog?.specs ?? []) {
     if (!spec.file) continue;
     if (!specsByFile[spec.file]) specsByFile[spec.file] = [];
     specsByFile[spec.file].push(spec);
   }
+  return specsByFile;
+}
 
+function mapCachedFileResults(
+  file: string,
+  specs: any[] | undefined,
+  results: any,
+): any[] | null {
+  if (!specs || !Array.isArray(results) || results.length !== specs.length) {
+    return null;
+  }
+  const remaining = results.map((result: any) => ({ ...result }));
+  const mapped: any[] = [];
+  for (const spec of specs) {
+    const index = remaining.findIndex(
+      (cached: any) =>
+        cached.fullName === spec.fullName ||
+        cached.description === spec.description
+    );
+    if (index === -1) return null;
+    const [cached] = remaining.splice(index, 1);
+    mapped.push({
+      ...cached,
+      id: spec.id,
+      description: cached.description ?? spec.description,
+      fullName: cached.fullName ?? spec.fullName,
+      file,
+    });
+  }
+  return mapped;
+}
+
+function mapCachedResultsToCatalog(catalog: any, resultCacheEntries: any) {
+  const specsByFile = groupCatalogSpecsByFile(catalog);
   const cachedById: Record<string, any> = {};
   const cachedResults: any[] = [];
   for (const [file, entry] of Object.entries(resultCacheEntries ?? {})) {
-    const specs = specsByFile[file];
-    const results = (entry as any)?.specResults;
-    if (!specs || !Array.isArray(results) || results.length !== specs.length) {
-      continue;
-    }
-
-    const remaining = results.map((result: any) => ({ ...result }));
-    const mapped: any[] = [];
-    let matchedAll = true;
-    for (const spec of specs) {
-      const index = remaining.findIndex(
-        (cached: any) =>
-          cached.fullName === spec.fullName ||
-          cached.description === spec.description
-      );
-      if (index === -1) {
-        matchedAll = false;
-        break;
-      }
-      const [cached] = remaining.splice(index, 1);
-      mapped.push({
-        ...cached,
-        id: spec.id,
-        description: cached.description ?? spec.description,
-        fullName: cached.fullName ?? spec.fullName,
-        file,
-      });
-    }
-
-    if (!matchedAll) continue;
+    const mapped = mapCachedFileResults(
+      file,
+      specsByFile[file],
+      (entry as any)?.specResults,
+    );
+    if (!mapped) continue;
     for (const result of mapped) {
       cachedById[result.id] = result;
       cachedResults.push(result);
     }
   }
-
   return { cachedById, cachedResults };
 }
 
@@ -208,21 +278,29 @@ function createCachedResultReporter(reporter: any, cachedState: any) {
         (cached: any) => cached.status === 'failed'
       );
       const adjusted = hasCachedFailure
-        ? { ...(result ?? {}), overallStatus: 'failed' }
+        ? { ...result, overallStatus: 'failed' }
         : result;
       return call('jasmineDone', adjusted === undefined ? args : [adjusted]);
     },
   };
 }
 
-function collectResultCacheEntries(catalog: any, specResults: any) {
-  const specsByFile: Record<string, any[]> = {};
-  for (const spec of catalog?.specs ?? []) {
-    if (!spec.file) continue;
-    if (!specsByFile[spec.file]) specsByFile[spec.file] = [];
-    specsByFile[spec.file].push(spec);
+function collectFileResultCacheResults(
+  file: string,
+  specs: any[],
+  resultsById: Record<string, any>,
+): any[] | null {
+  const fileResults: any[] = [];
+  for (const spec of specs) {
+    const result = resultsById[spec.id];
+    if (!result) return null;
+    fileResults.push({ ...result, file });
   }
+  return fileResults.length > 0 ? fileResults : null;
+}
 
+function collectResultCacheEntries(catalog: any, specResults: any) {
+  const specsByFile = groupCatalogSpecsByFile(catalog);
   const resultsById: Record<string, any> = {};
   for (const result of specResults ?? []) {
     if (result && typeof result.id === 'string') {
@@ -232,28 +310,23 @@ function collectResultCacheEntries(catalog: any, specResults: any) {
 
   const entries: Record<string, any> = {};
   for (const [file, specs] of Object.entries(specsByFile)) {
-    const fileResults: any[] = [];
-    let complete = true;
-    for (const spec of specs) {
-      const result = resultsById[spec.id];
-      if (!result) {
-        complete = false;
-        break;
-      }
-      fileResults.push({ ...result, file });
-    }
-    if (complete && fileResults.length > 0) {
-      entries[file] = fileResults;
-    }
+    const fileResults = collectFileResultCacheResults(
+      file,
+      specs,
+      resultsById,
+    );
+    if (fileResults) entries[file] = fileResults;
   }
-
   return entries;
 }
 
 export function getEmbeddedResultCacheRuntimeSource(): string {
   return [
+    groupCatalogSpecsByFile,
+    mapCachedFileResults,
     mapCachedResultsToCatalog,
     createCachedResultReporter,
+    collectFileResultCacheResults,
     collectResultCacheEntries,
   ]
     .map((fn) => fn.toString())
