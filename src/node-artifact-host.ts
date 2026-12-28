@@ -36,7 +36,10 @@ export class NodeArtifactHost {
       ViteJasmineConfig,
   ) {}
 
-  generate(selectedSpecFiles?: string[]): NodeRunnerHost | null {
+  generate(
+    selectedSpecFiles?: string[],
+    specSources?: Record<string, string>,
+  ): NodeRunnerHost | null {
     const outDir =
       this.config.outDir;
 
@@ -70,10 +73,14 @@ export class NodeArtifactHost {
         (specifier) =>
           `    await import(${JSON.stringify(specifier)});`,
       ),
-      ...artifacts.specFiles.map(
-        (file) =>
-          `    await import('./${file}' + runNonce);`,
-      ),
+      ...artifacts.specFiles.map((file) => {
+        const sourceFile = specSources?.[file] ?? file;
+        return [
+          `    await __testifyCaptureSpecFile(${JSON.stringify(sourceFile)}, async () => {`,
+          `      await import('./${file}' + runNonce);`,
+          '    });',
+        ].join('\n');
+      }),
     ].join('\n');
 
     const source =

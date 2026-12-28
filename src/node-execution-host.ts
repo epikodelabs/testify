@@ -2,6 +2,9 @@ import type {
   ExecutionResult,
 } from './execution-result';
 import type {
+  ResultCacheReplayInput,
+} from './result-cache';
+import type {
   TestSelector,
 } from './test-selection';
 import {
@@ -27,6 +30,7 @@ export interface NodeExecutionHostOptions {
   selector?: TestSelector;
   isolate?: boolean;
   coverage?: boolean;
+  resultCacheEntries?: ResultCacheReplayInput;
 }
 
 export class NodeExecutionHost {

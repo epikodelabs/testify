@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import type { ExecutionResult } from './execution-result';
 import type { TestSelector } from './test-selection';
+import type { ResultCacheReplayInput } from './result-cache';
 import { appendLogText } from './preparation-log';
 
 const reporterEvents = [
@@ -10,7 +11,7 @@ const reporterEvents = [
 ] as const;
 
 const bootstrap = `
-  const onMessage = async ({ runner, selector, coverage, suppressConsoleLogs, events }) => {
+  const onMessage = async ({ runner, selector, coverage, suppressConsoleLogs, events, resultCacheEntries }) => {
     globalThis.__testifySuppressLogs = true;
     if (suppressConsoleLogs) {
       for (const method of ['log', 'info', 'debug', 'trace', 'warn', 'table']) console[method] = () => {};
@@ -32,7 +33,7 @@ const bootstrap = `
     const reporter = Object.fromEntries(events.map(event => [event, (...args) => send({ event, args })]));
     try {
       const { run } = await import(runner);
-      const result = await run(reporter, selector);
+      const result = await run(reporter, selector, resultCacheEntries);
       await sendCompletion({ result, coverage: coverage ? globalThis.__coverage__ : undefined });
     } catch (error) {
       await sendCompletion({
@@ -61,6 +62,7 @@ export class NodeCliExecution {
     coverage?: boolean;
     suppressConsoleLogs?: boolean;
     env?: NodeJS.ProcessEnv;
+    resultCacheEntries?: ResultCacheReplayInput;
   }): Promise<{ result: ExecutionResult; coverage?: Record<string, unknown> }> {
     const child = spawn(process.execPath, [...process.execArgv, '--input-type=module', '--eval', bootstrap], {
       env: { ...process.env, ...options.env, NODE_ENV: 'test' },
@@ -124,6 +126,7 @@ export class NodeCliExecution {
         coverage: options.coverage,
         suppressConsoleLogs: options.suppressConsoleLogs,
         events: reporterEvents,
+        resultCacheEntries: options.resultCacheEntries,
       }, error => {
         if (error) {
           failure = error;

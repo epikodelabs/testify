@@ -34,6 +34,19 @@ import {
   type BuildCacheFileEntry,
 } from './build-cache';
 import {
+  RESULT_CACHE_VERSION,
+  createResultCacheSignature,
+  getResultCachePath,
+  isResultCacheEnabled,
+  loadResultCache,
+  sameSourceHashes,
+  saveResultCache,
+  type ResultCacheEntry,
+  type ResultCacheReplayInput,
+} from './result-cache';
+import { buildDependencyGraph, computeSpecDependencies } from './dependency-graph';
+import type { ExecutionResult } from './execution-result';
+import {
   appendLogText,
   appendPreparationDetails,
   configurePreparationLog,
@@ -58,6 +71,11 @@ export class ViteJasmineRunner extends EventEmitter {
   private webSocketManager: WebSocketManager | null = null;
   private consoleReporter: ConsoleReporter;
   private instrumenter: IstanbulInstrumenter;
+  private resultCacheState: {
+    outDir: string;
+    configSignature: string;
+    specs: Record<string, { crc32: string; dependencies: Record<string, string> }>;
+  } | null = null;
   private coverageHost: CoverageHost;
   private hmrManager: HmrManager | null = null;
   private started = false;
@@ -164,6 +182,11 @@ export class ViteJasmineRunner extends EventEmitter {
       preservedEntries.add(path.basename(cacheFilePath));
     }
 
+    const resultCacheFilePath = path.resolve(getResultCachePath(outDir));
+    if (path.dirname(resultCacheFilePath) === outDir) {
+      preservedEntries.add(path.basename(resultCacheFilePath));
+    }
+
     if (preservedEntries.size === 0) {
       fs.rmSync(outDir, { recursive: true, force: true });
       return;
@@ -180,6 +203,35 @@ export class ViteJasmineRunner extends EventEmitter {
 
       fs.rmSync(path.join(outDir, entry), { recursive: true, force: true });
     }
+  }
+
+  private persistResultCache(result: ExecutionResult): void {
+    const state = this.resultCacheState;
+    if (!state) return;
+    if (Array.isArray(result.globalFailures) && result.globalFailures.length > 0) {
+      return;
+    }
+
+    const entries = this.nodeTestRunner.consumeResultCacheEntries();
+    if (!entries) return;
+
+    const specs: Record<string, ResultCacheEntry> = {};
+    for (const [file, info] of Object.entries(state.specs)) {
+      const specResults = entries[file];
+      if (Array.isArray(specResults)) {
+        specs[file] = {
+          crc32: info.crc32,
+          dependencies: info.dependencies,
+          specResults,
+        };
+      }
+    }
+
+    saveResultCache(state.outDir, {
+      version: RESULT_CACHE_VERSION,
+      configSignature: state.configSignature,
+      specs,
+    });
   }
 
   private async prepareBrowser(): Promise<void> {
@@ -405,8 +457,8 @@ export class ViteJasmineRunner extends EventEmitter {
         );
 
       const fileCrcs = new Map<string, string>();
-      const changedFiles: string[] = [];
-      const unchangedFiles: string[] = [];
+      let changedFiles: string[] = [];
+      let unchangedFiles: string[] = [];
       for (const file of entryFiles) {
         const abs = norm(path.resolve(file));
         const crc32 = fs.existsSync(file) ? hashFile(file) : 'missing';
@@ -422,6 +474,51 @@ export class ViteJasmineRunner extends EventEmitter {
             : cached.output === outputName && outputExists);
         if (unchanged) unchangedFiles.push(file);
         else changedFiles.push(file);
+      }
+
+      let dependencyGraph: Map<string, Set<string>> | null = null;
+      const getDependencyGraph = () => {
+        dependencyGraph ??= buildDependencyGraph(entryFiles);
+        return dependencyGraph;
+      };
+
+      if (cacheUsable && changedFiles.length > 0 && unchangedFiles.length > 0) {
+        const entryAbsSet = new Set(entryFiles.map((file) => norm(path.resolve(file))));
+        const hasRemovedFile = Object.keys(cachedManifest!.files).some(
+          (file) => !entryAbsSet.has(file),
+        );
+        if (hasRemovedFile) {
+          changedFiles = [...entryFiles];
+          unchangedFiles = [];
+        } else {
+          const reverseGraph = new Map<string, string[]>();
+          for (const [file, dependencies] of getDependencyGraph()) {
+            for (const dependency of dependencies) {
+              const dependents = reverseGraph.get(dependency) ?? [];
+              dependents.push(file);
+              reverseGraph.set(dependency, dependents);
+            }
+          }
+          const invalidated = new Set(
+            changedFiles.map((file) => norm(path.resolve(file))),
+          );
+          const queue = [...invalidated];
+          while (queue.length > 0) {
+            const current = queue.shift()!;
+            for (const dependent of reverseGraph.get(current) ?? []) {
+              if (!invalidated.has(dependent)) {
+                invalidated.add(dependent);
+                queue.push(dependent);
+              }
+            }
+          }
+          changedFiles = entryFiles.filter((file) =>
+            invalidated.has(norm(path.resolve(file))),
+          );
+          unchangedFiles = entryFiles.filter((file) =>
+            !invalidated.has(norm(path.resolve(file))),
+          );
+        }
       }
 
       const cacheHit = cacheUsable && changedFiles.length === 0;
@@ -446,6 +543,75 @@ export class ViteJasmineRunner extends EventEmitter {
           ? `Building ${changedFiles.length} changed files; reusing ${unchangedFiles.length} cached files.`
           : `Building ${entryFiles.length} files (${cacheUsable ? 'cache invalidated' : 'no build cache'}).`;
       appendPreparationDetails('BUILD CACHE SUMMARY', [cacheSummary]);
+
+      const specSourceByArtifact: Record<string, string> = {};
+      for (const file of specFiles) {
+        specSourceByArtifact[this.fileDiscovery.getOutputName(file)] = displayPath(file);
+      }
+
+      if (isResultCacheEnabled(this.config)) {
+        const resultConfigSignature = createResultCacheSignature(this.config);
+        const manifest = loadResultCache(outDir);
+        const manifestMatches =
+          manifest !== null &&
+          manifest.configSignature === resultConfigSignature;
+        const specDependencies = computeSpecDependencies(
+          specFiles,
+          entryFiles,
+          getDependencyGraph(),
+        );
+        const reusable: ResultCacheReplayInput = {};
+        const specEntries: Record<string, { crc32: string; dependencies: Record<string, string> }> = {};
+        const resultLines: string[] = [];
+        let reusedCount = 0;
+        const sortedSpecs = [...specFiles].sort((a, b) => a.localeCompare(b));
+        for (const file of sortedSpecs) {
+          const rel = displayPath(file);
+          const abs = norm(path.resolve(file));
+          const crc32 = fileCrcs.get(abs) ?? (fs.existsSync(file) ? hashFile(file) : 'missing');
+          const depHashes: Record<string, string> = {};
+          const deps = [...(specDependencies.get(abs) ?? new Set<string>())].sort();
+          for (const dep of deps) {
+            const depRel = displayPath(dep);
+            const depAbs = norm(path.resolve(dep));
+            depHashes[depRel] =
+              fileCrcs.get(depAbs) ??
+              (fs.existsSync(dep) ? hashFile(dep) : 'missing');
+          }
+          specEntries[rel] = { crc32, dependencies: depHashes };
+          const entry = manifestMatches ? manifest!.specs[rel] : undefined;
+          const reusableEntry =
+            entry &&
+            entry.crc32 === crc32 &&
+            Array.isArray(entry.specResults) &&
+            sameSourceHashes(entry.dependencies, depHashes)
+              ? entry
+              : undefined;
+          if (reusableEntry) {
+            reusable[rel] = { specResults: reusableEntry.specResults };
+            reusedCount++;
+          }
+          resultLines.push(`${crc32}  ${reusableEntry ? 'cached' : 'run'}  ${rel}  deps=${deps.length}`);
+        }
+        const resultSummary = !manifest
+          ? 'No cached results available.'
+          : !manifestMatches
+            ? 'Configuration changed; rerunning all spec files.'
+            : reusedCount > 0
+              ? `Reusing cached results for ${reusedCount} of ${sortedSpecs.length} unchanged spec files.`
+              : 'Spec or related source files changed; rerunning all spec files.';
+        appendPreparationDetails('RESULT CACHE', resultLines);
+        appendPreparationDetails('RESULT CACHE SUMMARY', [resultSummary]);
+        this.resultCacheState = {
+          outDir,
+          configSignature: resultConfigSignature,
+          specs: specEntries,
+        };
+        this.nodeTestRunner.setResultCacheInput(reusable);
+      } else {
+        this.resultCacheState = null;
+        this.nodeTestRunner.setResultCacheInput(undefined);
+      }
 
       logger.preparationStep(
         'CONFIG',
@@ -647,7 +813,7 @@ export class ViteJasmineRunner extends EventEmitter {
       const preserveRunner = this.shouldPreserve() && fs.existsSync(runnerPath) && !this.config.fileFilter;
       if (this.config.headless && this.config.browser === 'node' && !preserveRunner) {
         logger.preparationStep('RUNNER', 'Generating Node test runner...');
-        this.nodeTestRunner.generateTestRunner(this.selectedSpecArtifacts);
+        this.nodeTestRunner.generateTestRunner(this.selectedSpecArtifacts, specSourceByArtifact);
         logger.preparationComplete('RUNNER');
       } else if (this.config.headless && this.config.browser === 'node' && preserveRunner) {
         logger.preparationStep('RUNNER', RunnerMessages.preservingExistingRunner(), true);
@@ -953,6 +1119,7 @@ export class ViteJasmineRunner extends EventEmitter {
         await runNodeCli(this.nodeTestRunner, { handleSignals: false, setProcessExitCode: false });
 
       if (this.aborting) return this.abortExitCode;
+      this.persistResultCache(result);
       return getExecutionExitCode(
         result,
       );
