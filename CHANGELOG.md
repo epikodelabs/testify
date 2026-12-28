@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.64 - 2026-12-28
+
+### Added
+
+- Add `--no-cache` CLI flag to force a full rebuild and complete test run.
+- Write structured run-log JSON with durations, CRC32 hashes, and results per spec, suite, and file.
+- Cache compiled files and test results by CRC32 with transitive dependency invalidation.
+
 ## 1.0.63 - 2026-12-18
 
 ### Added

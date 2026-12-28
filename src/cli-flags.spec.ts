@@ -147,6 +147,15 @@ describe('Testify CLI flags', () => {
     expect(getConfig().jasmineConfig?.env?.stopSpecOnExpectationFailure).toBe(true);
   });
 
+  it('maps --no-cache to a full rebuild and complete run', async () => {
+    process.argv = ['node', 'testify', '--no-cache'];
+    const { getConfig } = stubSuccessfulRunner();
+
+    await CLIHandler.run();
+
+    expect(getConfig().noCache).toBe(true);
+  });
+
   it('maps --no-random to a deterministic (non-random) run', async () => {
     process.argv = ['node', 'testify', '--no-random'];
     const { getConfig } = stubSuccessfulRunner();

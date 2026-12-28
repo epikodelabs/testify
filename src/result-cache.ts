@@ -12,6 +12,8 @@ export const RESULT_CACHE_VERSION = 1;
 export interface ResultCacheEntry {
   crc32: string;
   dependencies: Record<string, string>;
+  duration: string;
+  result: string;
   specResults: ExecutionSpecResult[];
 }
 

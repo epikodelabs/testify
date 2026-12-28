@@ -42,7 +42,7 @@ describe('ViteJasmineRunner build cache', () => {
       );
       process.chdir(directory);
 
-      const createRunner = () =>
+      const createRunner = (overrides: Record<string, unknown> = {}) =>
         new ViteJasmineRunner({
           browser: 'node',
           headless: true,
@@ -50,6 +50,7 @@ describe('ViteJasmineRunner build cache', () => {
           srcDirs: [srcDir],
           testDirs: [srcDir],
           preserveOutputs: false,
+          ...overrides,
         } as any);
 
       await createRunner().preprocess();
@@ -87,6 +88,15 @@ describe('ViteJasmineRunner build cache', () => {
       expect(fs.statSync(otherSourceOutput).mtimeMs).toBe(old.getTime());
       expect(fs.statSync(otherSpecOutput).mtimeMs).toBe(old.getTime());
       expect(fs.readFileSync(specOutput, 'utf8')).toContain('./value__');
+
+      for (const output of [sourceOutput, specOutput, otherSourceOutput, otherSpecOutput]) {
+        fs.utimesSync(output, old, old);
+      }
+      await createRunner({ noCache: true }).preprocess();
+
+      for (const output of [sourceOutput, specOutput, otherSourceOutput, otherSpecOutput]) {
+        expect(fs.statSync(output).mtimeMs).toBeGreaterThan(old.getTime());
+      }
     } finally {
       process.chdir(previousCwd);
       fs.rmSync(directory, { recursive: true, force: true });
