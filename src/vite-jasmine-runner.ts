@@ -36,8 +36,8 @@ import {
 import {
   RESULT_CACHE_VERSION,
   createResultCacheSignature,
-  getResultCachePath,
   isResultCacheEnabled,
+  isResultCacheFileName,
   loadResultCache,
   sameSourceHashes,
   saveResultCache,
@@ -182,11 +182,6 @@ export class ViteJasmineRunner extends EventEmitter {
       preservedEntries.add(path.basename(cacheFilePath));
     }
 
-    const resultCacheFilePath = path.resolve(getResultCachePath(outDir));
-    if (path.dirname(resultCacheFilePath) === outDir) {
-      preservedEntries.add(path.basename(resultCacheFilePath));
-    }
-
     if (preservedEntries.size === 0) {
       fs.rmSync(outDir, { recursive: true, force: true });
       return;
@@ -196,8 +191,7 @@ export class ViteJasmineRunner extends EventEmitter {
       if (
         preservedEntries.has(entry) ||
         preserveOutputs.has(entry) ||
-        /^testify-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}-\d{3}\.log$/.test(entry)
-      ) {
+        isResultCacheFileName(entry)) {
         continue;
       }
 
