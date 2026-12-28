@@ -24,6 +24,7 @@ import { ExitCodeError, EXIT_CODES } from './exit-codes';
 import { getExecutionExitCode } from './cli-result-adapter';
 import { resolveSpecFiles } from './spec-file-selection';
 import { installConsoleCapture } from './console-capture';
+import { hashFile } from './file-hash';
 import {
   appendLogText,
   appendPreparationDetails,
@@ -357,13 +358,19 @@ export class ViteJasmineRunner extends EventEmitter {
       // the run log for diagnostics.
       const displayPath = (file: string) =>
         norm(path.relative(process.cwd(), file)) || file;
+      const displayHashedPath = (file: string) => {
+        const relativePath = displayPath(file);
+        return fs.existsSync(file)
+          ? `${hashFile(file)}  ${relativePath}`
+          : relativePath;
+      };
       appendPreparationDetails(
         'DISCOVERED SPEC FILES',
-        [...specFiles].sort((a, b) => a.localeCompare(b)).map(displayPath),
+        [...specFiles].sort((a, b) => a.localeCompare(b)).map(displayHashedPath),
       );
       appendPreparationDetails(
         'DISCOVERED SOURCE FILES',
-        [...srcFiles].sort((a, b) => a.localeCompare(b)).map(displayPath),
+        [...srcFiles].sort((a, b) => a.localeCompare(b)).map(displayHashedPath),
       );
 
       const entryFiles = [...srcFiles, ...specFiles];
