@@ -1,10 +1,6 @@
 import { getMaxWidth, supportsColor } from './ansi-constants';
 import { replacePlaceholders } from './symbols';
 import { sanitizeTerminalText } from './utils';
-import {
-  appendPreparationWarning,
-  hasPreparationLog,
-} from './preparation-log';
 import { errorHint } from './preparation-error-insights';
 import {
   InkTextStyle,
@@ -244,9 +240,6 @@ export class Logger {
     }
     const cleanedMessage = this.cleanPreparationMessage(message);
     item.message = cleanedMessage;
-    if (severity === 'warn' && hasPreparationLog()) {
-      appendPreparationWarning(cleanedMessage);
-    }
     const nextStatus: PreparationStatus = severity === 'error'
       ? 'failed'
       : severity === 'warn'
@@ -376,18 +369,6 @@ export class Logger {
   warn(msg: string, hint?: string): void {
     if (areTestLogsSuppressed() && this.outputEnabled) return;
     if (this.preparationLines) {
-      if (hasPreparationLog()) {
-        const cleaned = this.cleanPreparationMessage(msg);
-        appendPreparationWarning(cleaned, hint);
-        // Keep only the headline in-terminal; the full diagnostic lives in
-        // the log so a long exclusion list cannot grow the preparation card.
-        this.preparationDiagnostic(
-          'warning',
-          cleaned.split('\n')[0].trim(),
-          hint,
-        );
-        return;
-      }
       this.preparationDiagnostic('warning', msg, hint);
       return;
     }

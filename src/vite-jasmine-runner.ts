@@ -36,23 +36,18 @@ import {
 import {
   RESULT_CACHE_VERSION,
   createResultCacheSignature,
+  getResultCachePath,
   isResultCacheEnabled,
   isResultCacheFileName,
   loadResultCache,
   sameSourceHashes,
   saveResultCache,
+  setResultCacheDisplayPath,
   type ResultCacheEntry,
   type ResultCacheReplayInput,
 } from './result-cache';
 import { buildDependencyGraph, computeSpecDependencies } from './dependency-graph';
 import type { ExecutionResult } from './execution-result';
-import {
-  appendLogText,
-  appendPreparationData,
-  configurePreparationLog,
-  createPreparationLogFileName,
-  getPreparationLogFilePath,
-} from './preparation-log';
 
 const { build: viteBuild } = await import('vite');
 
@@ -73,9 +68,11 @@ export class ViteJasmineRunner extends EventEmitter {
   private instrumenter: IstanbulInstrumenter;
   private resultCacheState: {
     outDir: string;
+    filePath: string;
     configSignature: string;
     specs: Record<string, { crc32: string; dependencies: Record<string, string> }>;
   } | null = null;
+  private resultCachePath: string | null = null;
   private coverageHost: CoverageHost;
   private hmrManager: HmrManager | null = null;
   private started = false;
@@ -146,9 +143,10 @@ export class ViteJasmineRunner extends EventEmitter {
   }
 
   private beginPreparation(): void {
-    configurePreparationLog(
-      path.resolve(this.config.outDir, createPreparationLogFileName()),
-    );
+    this.resultCachePath = isResultCacheEnabled(this.config)
+      ? getResultCachePath(this.config.outDir)
+      : null;
+    setResultCacheDisplayPath(this.resultCachePath);
     logger.preparationStart(
       this.config.headless ? RunnerMessages.startingHeadless() : RunnerMessages.startingServer(),
     );
@@ -170,11 +168,6 @@ export class ViteJasmineRunner extends EventEmitter {
         : null;
     if (lockFilePath && path.dirname(lockFilePath) === outDir) {
       preservedEntries.add(path.basename(lockFilePath));
-    }
-
-    const logFilePath = getPreparationLogFilePath();
-    if (logFilePath && path.dirname(logFilePath) === outDir) {
-      preservedEntries.add(path.basename(logFilePath));
     }
 
     const cacheFilePath = path.resolve(getBuildCachePath(outDir));
@@ -240,11 +233,15 @@ export class ViteJasmineRunner extends EventEmitter {
       }
     }
 
-    saveResultCache(state.outDir, {
-      version: RESULT_CACHE_VERSION,
-      configSignature: state.configSignature,
-      specs,
-    });
+    saveResultCache(
+      state.outDir,
+      {
+        version: RESULT_CACHE_VERSION,
+        configSignature: state.configSignature,
+        specs,
+      },
+      state.filePath,
+    );
   }
 
   private async prepareBrowser(): Promise<void> {
@@ -433,22 +430,8 @@ export class ViteJasmineRunner extends EventEmitter {
         true,
       );
 
-      // Console only shows discovery counts; keep the concrete file lists in
-      // the run log for diagnostics.
       const displayPath = (file: string) =>
         norm(path.relative(process.cwd(), file)) || file;
-      const describeFile = (file: string) => ({
-        file: displayPath(file),
-        crc32: fs.existsSync(file) ? hashFile(file) : null,
-      });
-      appendPreparationData(
-        'DISCOVERED SPEC FILES',
-        [...specFiles].sort((a, b) => a.localeCompare(b)).map(describeFile),
-      );
-      appendPreparationData(
-        'DISCOVERED SOURCE FILES',
-        [...srcFiles].sort((a, b) => a.localeCompare(b)).map(describeFile),
-      );
 
       const entryFiles = [...srcFiles, ...specFiles];
       const selectedSpecArtifacts = specFiles.map((file) =>
@@ -510,30 +493,6 @@ export class ViteJasmineRunner extends EventEmitter {
       const buildInputFiles = partialBuild ? changedFiles : entryFiles;
       const reuseExistingOutputs = cacheUsable && unchangedFiles.length > 0;
 
-      if (cacheUsable) {
-        const changedSet = new Set(changedFiles);
-        appendPreparationData(
-          'BUILD CACHE',
-          entryFiles.map((file) => {
-            const abs = norm(path.resolve(file));
-            return {
-              file: displayPath(file),
-              crc32: fileCrcs.get(abs),
-              status: changedSet.has(file) ? 'compile' : 'cached',
-            };
-          }),
-        );
-      }
-      appendPreparationData('BUILD CACHE SUMMARY', {
-        cacheUsable,
-        cacheHit,
-        partialBuild,
-        changedFiles: changedFiles.length,
-        unchangedFiles: unchangedFiles.length,
-        totalFiles: entryFiles.length,
-        noCache: !!this.config.noCache,
-      });
-
       const specSourceByArtifact: Record<string, string> = {};
       for (const file of specFiles) {
         specSourceByArtifact[this.fileDiscovery.getOutputName(file)] = displayPath(file);
@@ -552,12 +511,6 @@ export class ViteJasmineRunner extends EventEmitter {
         );
         const reusable: ResultCacheReplayInput = {};
         const specEntries: Record<string, { crc32: string; dependencies: Record<string, string> }> = {};
-        const resultCacheRecords: Array<{
-          file: string;
-          crc32: string;
-          status: 'cached' | 'run';
-          dependencyCount: number;
-        }> = [];
         let reusedCount = 0;
         const sortedSpecs = [...specFiles].sort((a, b) => a.localeCompare(b));
         for (const file of sortedSpecs) {
@@ -587,29 +540,21 @@ export class ViteJasmineRunner extends EventEmitter {
             reusable[rel] = { specResults: reusableEntry.specResults };
             reusedCount++;
           }
-          resultCacheRecords.push({
-            file: rel,
-            crc32,
-            status: reusableEntry ? 'cached' : 'run',
-            dependencyCount: deps.length,
-          });
         }
-        appendPreparationData('RESULT CACHE', resultCacheRecords);
-        appendPreparationData('RESULT CACHE SUMMARY', {
-          noCache: !!this.config.noCache,
-          hasManifest: manifest !== null,
-          manifestMatches,
-          reusedSpecs: reusedCount,
-          totalSpecs: sortedSpecs.length,
-        });
+        const resultCacheFilePath = this.resultCachePath ?? getResultCachePath(outDir);
+        this.resultCachePath = resultCacheFilePath;
+        setResultCacheDisplayPath(resultCacheFilePath);
         this.resultCacheState = {
           outDir,
+          filePath: resultCacheFilePath,
           configSignature: resultConfigSignature,
           specs: specEntries,
         };
         this.nodeTestRunner.setResultCacheInput(reusable);
       } else {
         this.resultCacheState = null;
+        this.resultCachePath = null;
+        setResultCacheDisplayPath(null);
         this.nodeTestRunner.setResultCacheInput(undefined);
       }
 
@@ -828,7 +773,7 @@ export class ViteJasmineRunner extends EventEmitter {
 
   async cleanup(): Promise<void> {
     this.cleanupPromise ??= (async () => {
-      configurePreparationLog(null);
+      setResultCacheDisplayPath(null);
       this.consoleReporter?.closeLiveResults();
       // A failed close must not prevent the other resources from closing.
       const results = await Promise.allSettled([
@@ -1133,12 +1078,8 @@ export class ViteJasmineRunner extends EventEmitter {
       const lines = capture.flush();
       // Plain lines, not logger panels: this is the specs' own console
       // output, and the result table has already closed.
-      if (lines.length > 0) {
-        if (this.config.suppressConsoleLogs || this.aborting) {
-          appendLogText('CONSOLE OUTPUT', lines.join('\n'));
-        } else {
-          for (const line of lines) process.stdout.write(`${line}\n`);
-        }
+      if (lines.length > 0 && !this.config.suppressConsoleLogs && !this.aborting) {
+        for (const line of lines) process.stdout.write(`${line}\n`);
       }
       capture.restore();
     }

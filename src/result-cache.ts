@@ -12,6 +12,17 @@ export const RESULT_CACHE_VERSION = 1;
 const RESULT_CACHE_FILE_PATTERN =
   /^\.testify-result-cache-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}-\d{3}\.json$/;
 
+let activeResultCachePath: string | null = null;
+
+export function setResultCacheDisplayPath(filePath: string | null): void {
+  activeResultCachePath = filePath;
+}
+
+export function getResultCacheDisplayPath(): string | null {
+  if (!activeResultCachePath) return null;
+  return norm(path.relative(process.cwd(), activeResultCachePath)) || activeResultCachePath;
+}
+
 export interface ResultCacheEntry {
   crc32: string;
   dependencies: Record<string, string>;
@@ -183,15 +194,16 @@ function isResultCacheManifest(candidate: unknown): candidate is ResultCacheMani
 export function saveResultCache(
   outDir: string,
   manifest: ResultCacheManifest,
+  filePath: string = getResultCachePath(outDir),
 ): void {
   try {
-    fs.mkdirSync(outDir, { recursive: true });
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
     const normalized = normalizeResultCacheManifest(manifest);
     for (const entry of Object.values(normalized.specs)) {
       entry.specResults = entry.specResults.map(serializeResultDuration);
     }
     fs.writeFileSync(
-      getResultCachePath(outDir),
+      filePath,
       JSON.stringify(normalized, null, 2),
       'utf8'
     );

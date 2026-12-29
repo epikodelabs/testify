@@ -1,9 +1,5 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { Logger } from './logger';
 import { ANSI_FULL_REGEX } from './ansi-constants';
-import { configurePreparationLog } from './preparation-log';
 
 function panelText(panel: string): string {
   return panel.replace(ANSI_FULL_REGEX, '').split('\n')
@@ -134,15 +130,13 @@ describe('Logger preparation pipeline', () => {
     }
   });
 
-  it('keeps preparation warning details in the log and prints only the headline', () => {
+  it('prints preparation warning details in the terminal', () => {
     const originalIsTTY = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
     const originalColumns = Object.getOwnPropertyDescriptor(process.stdout, 'columns');
     const originalWrite = Object.getOwnPropertyDescriptor(process.stdout, 'write');
     const previousSuppression = (globalThis as any).__testifySuppressLogs;
     const originalNoColor = process.env.NO_COLOR;
     const writes: string[] = [];
-    const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-log-'));
-    const logPath = path.join(logDir, 'testify.log');
 
     Object.defineProperty(process.stdout, 'isTTY', { value: false, configurable: true });
     Object.defineProperty(process.stdout, 'columns', { value: 200, configurable: true });
@@ -155,8 +149,6 @@ describe('Logger preparation pipeline', () => {
     process.env.NO_COLOR = '1';
 
     try {
-      configurePreparationLog(logPath);
-
       const logger = new Logger();
       logger.preparationStart('');
       logger.warn(
@@ -168,16 +160,9 @@ describe('Logger preparation pipeline', () => {
 
       const terminal = writes.join('').replace(ANSI_FULL_REGEX, '');
       expect(terminal).toContain('Browser compatibility excluded 2 spec file(s)');
-      expect(terminal).not.toContain('preparation warning written to');
-      expect(terminal).not.toContain('excluded-a.ts');
-
-      const log = fs.readFileSync(logPath, 'utf8');
-      expect(log).toContain('Browser compatibility excluded 2 spec file(s)');
-      expect(log).toContain('excluded-a.ts');
-      expect(log).toContain('excluded-b.ts');
+      expect(terminal).toContain('excluded-a.ts');
+      expect(terminal).toContain('excluded-b.ts');
     } finally {
-      configurePreparationLog(null);
-      fs.rmSync(logDir, { recursive: true, force: true });
       (globalThis as any).__testifySuppressLogs = previousSuppression;
       if (originalNoColor === undefined) delete process.env.NO_COLOR;
       else process.env.NO_COLOR = originalNoColor;

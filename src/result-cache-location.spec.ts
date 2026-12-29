@@ -3,20 +3,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { ViteJasmineRunner } from './vite-jasmine-runner';
 import {
-  configurePreparationLog,
-  createPreparationLogFileName,
-  getPreparationLogFilePath,
-} from './preparation-log';
-import { isResultCacheFileName } from './result-cache';
+  getResultCacheDisplayPath,
+  isResultCacheFileName,
+  setResultCacheDisplayPath,
+} from './result-cache';
 
-describe('Preparation log location', () => {
-  it('names the preparation log with the run date and time', () => {
-    expect(createPreparationLogFileName(new Date(2026, 11, 18, 9, 5, 7, 42)))
-      .toBe('testify-2026-12-18_09-05-07-042.json');
-  });
-
-  it('writes a timestamped JSON log into outDir and cleans previous logs with stale artifacts', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-log-location-'));
+describe('Result cache location', () => {
+  it('links the run summary to the result cache and cleans previous artifacts', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-result-cache-location-'));
     const outDir = path.join(root, 'out');
     const previousLog = path.join(outDir, 'testify-2020-01-01_00-00-00-000.json');
 
@@ -29,6 +23,7 @@ describe('Preparation log location', () => {
 
       const runner = new ViteJasmineRunner({
         browser: 'node',
+        headless: true,
         outDir,
         srcDirs: [path.join(root, 'src')],
         testDirs: [path.join(root, 'tests')],
@@ -36,19 +31,18 @@ describe('Preparation log location', () => {
       } as any);
 
       (runner as any).beginPreparation();
-      const logPath = getPreparationLogFilePath()!;
-      expect(path.dirname(logPath)).toBe(outDir);
-      expect(isResultCacheFileName(path.basename(logPath))).toBeFalse();
-      expect(fs.existsSync(logPath)).toBeTrue();
-      expect(JSON.parse(fs.readFileSync(logPath, 'utf8')).entries).toEqual([]);
+      const displayPath = getResultCacheDisplayPath()!;
+      expect(path.dirname(path.resolve(displayPath)).toLowerCase())
+        .toBe(path.resolve(outDir).toLowerCase());
+      expect(isResultCacheFileName(path.basename(displayPath))).toBeTrue();
+      expect(fs.existsSync(previousLog)).toBeTrue();
 
       (runner as any).cleanOutputDirectory();
-      expect(fs.existsSync(logPath)).toBeTrue();
       expect(fs.existsSync(previousLog)).toBeFalse();
       expect(fs.existsSync(lockFilePath)).toBeTrue();
       expect(fs.existsSync(path.join(outDir, 'stale.mjs'))).toBeFalse();
     } finally {
-      configurePreparationLog(null);
+      setResultCacheDisplayPath(null);
       fs.rmSync(root, { recursive: true, force: true });
     }
   });

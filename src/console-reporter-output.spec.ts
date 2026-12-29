@@ -5,8 +5,7 @@ import {
   ConsoleReporter,
 } from './console-reporter';
 import { ANSI_FULL_REGEX } from './utils';
-import { configurePreparationLog } from './preparation-log';
-import { hashFile } from './file-hash';
+import { setResultCacheDisplayPath } from './result-cache';
 import { renderTerminalPanel } from './ink-output';
 import { SYMBOLS } from './symbols';
 import { setAnsiMode } from './ansi-constants';
@@ -126,55 +125,35 @@ describe('ConsoleReporter output sink', () => {
     expect(output).not.toContain('ALL TESTS PASSED');
   });
 
-  it('summarizes skipped specs by reason and writes the details to the log', () => {
-    const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-log-'));
-    const logPath = path.join(logDir, 'testify.log');
-    configurePreparationLog(logPath);
+  it('lists skipped specs with their reasons in the console', () => {
+    const messages: string[] = [];
+    const reporter = new ConsoleReporter({
+      showColors: false,
+      print: (...args) => messages.push(args.join('')),
+    });
 
-    try {
-      const messages: string[] = [];
-      const reporter = new ConsoleReporter({
-        showColors: false,
-        print: (...args) => messages.push(args.join('')),
-      });
+    reporter.jasmineStarted({ totalSpecsDefined: 2 });
+    reporter.specDone({
+      id: 'spec1',
+      description: 'first',
+      fullName: 'suite first pending',
+      status: 'pending',
+      pendingReason: 'Waiting for fixture data',
+    });
+    reporter.specDone({
+      id: 'spec2',
+      description: 'second',
+      fullName: 'suite second pending',
+      status: 'pending',
+      pendingReason: 'Waiting for fixture data',
+    });
+    reporter.jasmineDone({ overallStatus: 'passed', totalTime: 10 });
 
-      reporter.jasmineStarted({ totalSpecsDefined: 2 });
-      reporter.specDone({
-        id: 'spec1',
-        description: 'first',
-        fullName: 'suite first pending',
-        status: 'pending',
-        pendingReason: 'Waiting for fixture data',
-      });
-      reporter.specDone({
-        id: 'spec2',
-        description: 'second',
-        fullName: 'suite second pending',
-        status: 'pending',
-        pendingReason: 'Waiting for fixture data',
-      });
-      reporter.jasmineDone({ overallStatus: 'passed', totalTime: 10 });
-
-      const output = messages.join('');
-      expect(output).toContain('SKIPPED SPECS');
-      expect(output).not.toContain('specs skipped');
-      expect(output).toContain('2 × Waiting for fixture data');
-      expect(output).toContain('Details:');
-      expect(output).toContain('Log:');
-      expect(output).not.toContain('suite first pending');
-
-      const log = JSON.parse(fs.readFileSync(logPath, 'utf8'));
-      const skippedEntry = log.entries.find(
-        (candidate: { title: string }) => candidate.title === 'SKIPPED SPECS',
-      );
-      expect(skippedEntry?.data).toEqual([
-        { fullName: 'suite first pending', reason: 'Waiting for fixture data' },
-        { fullName: 'suite second pending', reason: 'Waiting for fixture data' },
-      ]);
-    } finally {
-      configurePreparationLog(null);
-      fs.rmSync(logDir, { recursive: true, force: true });
-    }
+    const output = messages.join('');
+    expect(output).toContain('SKIPPED SPECS');
+    expect(output).toContain('suite first pending');
+    expect(output).toContain('suite second pending');
+    expect(output).toContain('Waiting for fixture data');
   });
 
   it('keeps environment facts on one line in narrow terminals', () => {
@@ -236,11 +215,9 @@ describe('ConsoleReporter output sink', () => {
     expect(nodeVersionRow).toContain(`Node.js`);
   });
 
-  it('logs per-spec results that the console summary does not display', () => {
-    const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-log-'));
-    const logPath = path.join(logDir, 'testify.log');
-    configurePreparationLog(logPath);
-
+  it('links the summary to the active result cache file', () => {
+    const resultCachePath = path.resolve('.testify-result-cache-2026-12-29_07-24-37-634.json');
+    setResultCacheDisplayPath(resultCachePath);
     try {
       const messages: string[] = [];
       const reporter = new ConsoleReporter({
@@ -258,145 +235,42 @@ describe('ConsoleReporter output sink', () => {
       });
       reporter.jasmineDone({ overallStatus: 'passed', totalTime: 10 });
 
-      expect(messages.join('')).toContain('Log:');
-      const log = JSON.parse(fs.readFileSync(logPath, 'utf8'));
-      const resultsEntry = log.entries.find(
-        (candidate: { title: string }) => candidate.title === 'SPEC RESULTS',
-      );
-      expect(resultsEntry?.data).toEqual([
-        {
-          file: null,
-          fullName: 'suite passes',
-          crc32: null,
-          duration: '12ms',
-          result: 'passed',
-        },
-      ]);
+      expect(messages.join('')).toContain('Log: .testify-result-cache-2026-12-29_07-24-37-634.json');
     } finally {
-      configurePreparationLog(null);
-      fs.rmSync(logDir, { recursive: true, force: true });
-    }
-  });
-
-  it('writes machine-readable result JSON with duration, crc32 and result', () => {
-    const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-log-json-'));
-    const logPath = path.join(logDir, 'testify.log');
-    const specPath = path.join(logDir, 'sample.spec.ts');
-    fs.writeFileSync(specPath, 'it("passes", () => {});\n', 'utf8');
-    configurePreparationLog(logPath);
-
-    try {
-      const reporter = new ConsoleReporter({
-        showColors: false,
-        print: () => {},
-      });
-
-      reporter.setCatalog({
-        suites: [
-          {
-            id: 'suite1',
-            description: 'suite',
-            fullName: 'suite',
-          },
-        ],
-        specs: [
-          {
-            id: 'spec1',
-            description: 'passes',
-            fullName: 'suite passes',
-            suiteId: 'suite1',
-            file: specPath,
-          },
-        ],
-      });
-      reporter.jasmineStarted({ totalSpecsDefined: 1 });
-      reporter.specDone({
-        id: 'spec1',
-        description: 'passes',
-        fullName: 'suite passes',
-        file: specPath,
-        status: 'passed',
-        duration: 12,
-      });
-      reporter.jasmineDone({ overallStatus: 'passed', totalTime: 10 });
-
-      const log = JSON.parse(fs.readFileSync(logPath, 'utf8'));
-      const entry = log.entries.find(
-        (candidate: { title: string }) => candidate.title === 'SPEC RESULTS JSON',
-      );
-      expect(entry).toBeDefined();
-      const data = entry.data;
-      expect(data.duration).toBe('12ms');
-      expect(data.files).toEqual([
-        {
-          file: specPath,
-          crc32: hashFile(specPath),
-          duration: '12ms',
-          result: 'passed',
-        },
-      ]);
-      expect(data.suites).toEqual([
-        {
-          file: specPath,
-          fullName: 'suite',
-          crc32: hashFile(specPath),
-          duration: '12ms',
-          result: 'passed',
-        },
-      ]);
-      expect(data.specs).toEqual([
-        {
-          file: specPath,
-          fullName: 'suite passes',
-          crc32: hashFile(specPath),
-          duration: '12ms',
-          result: 'passed',
-        },
-      ]);
-    } finally {
-      configurePreparationLog(null);
-      fs.rmSync(logDir, { recursive: true, force: true });
+      setResultCacheDisplayPath(null);
     }
   });
 
   it('shows the skipped summary before failures in the result table', () => {
-    const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-log-'));
-    configurePreparationLog(path.join(logDir, 'testify.log'));
+    const messages: string[] = [];
+    const reporter = new ConsoleReporter({
+      showColors: false,
+      print: (...args) => messages.push(args.join('')),
+    });
 
-    try {
-      const messages: string[] = [];
-      const reporter = new ConsoleReporter({
-        showColors: false,
-        print: (...args) => messages.push(args.join('')),
-      });
+    reporter.jasmineStarted({ totalSpecsDefined: 2 });
+    reporter.specDone({
+      id: 'failed',
+      description: 'fails',
+      fullName: 'suite fails',
+      status: 'failed',
+      failedExpectations: [{ message: 'boom', stack: 'Error: boom' }],
+    });
+    reporter.specDone({
+      id: 'pending',
+      description: 'skipped',
+      fullName: 'suite skipped',
+      status: 'pending',
+      pendingReason: 'Temporarily disabled with xdescribe',
+    });
+    reporter.jasmineDone({ overallStatus: 'failed', totalTime: 1 });
 
-      reporter.jasmineStarted({ totalSpecsDefined: 2 });
-      reporter.specDone({
-        id: 'failed',
-        description: 'fails',
-        fullName: 'suite fails',
-        status: 'failed',
-        failedExpectations: [{ message: 'boom', stack: 'Error: boom' }],
-      });
-      reporter.specDone({
-        id: 'pending',
-        description: 'skipped',
-        fullName: 'suite skipped',
-        status: 'pending',
-        pendingReason: 'Temporarily disabled with xdescribe',
-      });
-      reporter.jasmineDone({ overallStatus: 'failed', totalTime: 1 });
-
-      const output = messages.join('');
-      const skipped = output.indexOf('SKIPPED SPECS');
-      const failures = output.indexOf('FAILURES');
-      expect(skipped).toBeGreaterThanOrEqual(0);
-      expect(failures).toBeGreaterThanOrEqual(0);
-      expect(skipped).toBeLessThan(failures);
-    } finally {
-      configurePreparationLog(null);
-      fs.rmSync(logDir, { recursive: true, force: true });
-    }
+    const output = messages.join('');
+    const skipped = output.indexOf('SKIPPED SPECS');
+    const failures = output.indexOf('FAILURES');
+    expect(skipped).toBeGreaterThanOrEqual(0);
+    expect(failures).toBeGreaterThanOrEqual(0);
+    expect(skipped).toBeLessThan(failures);
   });
 
   it('reports nested afterAll failures delivered via suiteDone', () => {
