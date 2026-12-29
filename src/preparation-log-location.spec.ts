@@ -11,7 +11,7 @@ import {
 describe('Preparation log location', () => {
   it('names the preparation log with the run date and time', () => {
     expect(createPreparationLogFileName(new Date(2026, 11, 18, 9, 5, 7, 42)))
-      .toBe('testify-2026-12-18_09-05-07-042.log');
+      .toBe('testify-2026-12-18_09-05-07-042.json');
   });
 
   it('writes a timestamped log into outDir and cleans previous logs with stale artifacts', () => {

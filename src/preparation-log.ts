@@ -2,10 +2,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ANSI_FULL_REGEX, norm } from './utils';
 
-let logFilePath: string | null = null;
-let hasEntries = false;
+interface PreparationLogEntry {
+  timestamp: string;
+  title: string;
+  data: string | Record<string, unknown>;
+}
 
-const LOG_HEADER = '# Testify log\n\n';
+interface PreparationLogDocument {
+  version: number;
+  startedAt: string | null;
+  entries: PreparationLogEntry[];
+}
+
+const LOG_VERSION = 1;
+
+let logFilePath: string | null = null;
+let logStartedAt: string | null = null;
+let logEntries: PreparationLogEntry[] = [];
+let hasEntries = false;
 
 export function createPreparationLogFileName(date = new Date()): string {
   const pad = (value: number, length = 2) => String(value).padStart(length, '0');
@@ -13,28 +27,41 @@ export function createPreparationLogFileName(date = new Date()): string {
     `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
     `${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())}-${pad(date.getMilliseconds(), 3)}`,
   ].join('_');
-  return `testify-${stamp}.log`;
+  return `testify-${stamp}.json`;
+}
+
+function serializeLog(entries: readonly PreparationLogEntry[]): string {
+  const document: PreparationLogDocument = {
+    version: LOG_VERSION,
+    startedAt: logStartedAt,
+    entries: [...entries],
+  };
+  return `${JSON.stringify(document, null, 2)}\n`;
 }
 
 /**
- * Route preparation diagnostics to a per-run log file. Passing null detaches
- * the log so later runs and callers fall back to terminal output.
+ * Route preparation diagnostics to a per-run JSON log file. Passing null
+ * detaches the log so later runs and callers fall back to terminal output.
  */
 export function configurePreparationLog(filePath: string | null): void {
   hasEntries = false;
+  logEntries = [];
+  logStartedAt = null;
   if (!filePath) {
     logFilePath = null;
     return;
   }
 
   logFilePath = path.resolve(filePath);
+  logStartedAt = new Date().toISOString();
 
   try {
     fs.mkdirSync(path.dirname(logFilePath), { recursive: true });
-    fs.writeFileSync(logFilePath, LOG_HEADER, 'utf8');
+    fs.writeFileSync(logFilePath, serializeLog(logEntries), 'utf8');
   } catch (error) {
     // Logging is diagnostic: never let an unwritable path fail the run.
     logFilePath = null;
+    logStartedAt = null;
   }
 }
 
@@ -70,6 +97,15 @@ export function appendPreparationDetails(
   appendSection(title, lines.join('\n'));
 }
 
+/** Record a structured JSON section for the log. */
+export function appendPreparationData(
+  title: string,
+  data: Record<string, unknown>
+): void {
+  if (!logFilePath) return;
+  appendEntry(title, data);
+}
+
 /** Record raw detail text (e.g. suppressed console output) without terminal styling. */
 export function appendLogText(title: string, text: string): void {
   if (!logFilePath || !text) return;
@@ -82,14 +118,22 @@ export function appendLogText(title: string, text: string): void {
 }
 
 function appendSection(title: string, body: string): void {
+  appendEntry(title, body);
+}
+
+function appendEntry(title: string, data: string | Record<string, unknown>): void {
   if (!logFilePath) return;
 
+  const entry: PreparationLogEntry = {
+    timestamp: new Date().toISOString(),
+    title,
+    data,
+  };
+  const nextEntries = [...logEntries, entry];
+
   try {
-    fs.appendFileSync(
-      logFilePath,
-      `[${new Date().toISOString()}] ${title}\n${body}\n\n`,
-      'utf8'
-    );
+    fs.writeFileSync(logFilePath, serializeLog(nextEntries), 'utf8');
+    logEntries = nextEntries;
     hasEntries = true;
   } catch (error) {
     // Logging is diagnostic: never let an unwritable path fail the run.

@@ -22,6 +22,7 @@ import {
 import { getTestifyVersion } from './testify-version';
 import { renderTerminalProgressBar } from './terminal-progress-bar';
 import {
+  appendPreparationData,
   appendPreparationDetails,
   getPreparationLogDisplayPath,
   hasPreparationLogEntries,
@@ -240,32 +241,26 @@ export class ConsoleReporter {
       summarizeSuite(suite);
     }
 
-    appendPreparationDetails('SPEC RESULTS JSON', [
-      JSON.stringify(
-        {
-          duration: formatDurationWithUnit(
-            this.specResultRecords.reduce(
-              (sum, record) => sum + record.duration,
-              0
-            )
-          ),
-          files: [...files.values()].map((entry) => ({
-            ...entry,
-            duration: formatDurationWithUnit(entry.duration),
-          })),
-          suites: suites.map((entry) => ({
-            ...entry,
-            duration: formatDurationWithUnit(entry.duration),
-          })),
-          specs: this.specResultRecords.map((entry) => ({
-            ...entry,
-            duration: formatDurationWithUnit(entry.duration),
-          })),
-        },
-        null,
-        2
+    appendPreparationData('SPEC RESULTS JSON', {
+      duration: formatDurationWithUnit(
+        this.specResultRecords.reduce(
+          (sum, record) => sum + record.duration,
+          0
+        )
       ),
-    ]);
+      files: [...files.values()].map((entry) => ({
+        ...entry,
+        duration: formatDurationWithUnit(entry.duration),
+      })),
+      suites: suites.map((entry) => ({
+        ...entry,
+        duration: formatDurationWithUnit(entry.duration),
+      })),
+      specs: this.specResultRecords.map((entry) => ({
+        ...entry,
+        duration: formatDurationWithUnit(entry.duration),
+      })),
+    });
   }
 
   /** Keep output readable in a terminal while preserving ASCII-only --ansi output. */

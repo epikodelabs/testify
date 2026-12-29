@@ -306,10 +306,12 @@ describe('ConsoleReporter output sink', () => {
       });
       reporter.jasmineDone({ overallStatus: 'passed', totalTime: 10 });
 
-      const log = fs.readFileSync(logPath, 'utf8');
-      const match = log.match(/\] SPEC RESULTS JSON\n([\s\S]*?)\n\n/);
-      expect(match).not.toBeNull();
-      const data = JSON.parse(match![1]);
+      const log = JSON.parse(fs.readFileSync(logPath, 'utf8'));
+      const entry = log.entries.find(
+        (candidate: { title: string }) => candidate.title === 'SPEC RESULTS JSON',
+      );
+      expect(entry).toBeDefined();
+      const data = entry.data;
       expect(data.duration).toBe('12ms');
       expect(data.files).toEqual([
         {
