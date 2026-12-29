@@ -28,6 +28,7 @@ export class HtmlGenerator {
 
   async generateHtmlFile(
     selectedSpecFiles?: string[],
+    cachedSpecResults: readonly unknown[] = [],
   ): Promise<void> {
     const htmlDir =
       this.ensureOutputDirectory();
@@ -46,6 +47,7 @@ export class HtmlGenerator {
 
     const htmlContent = this.pageBuilder.buildStatic(
       selectedSpecFiles ?? artifacts.specFiles,
+      cachedSpecResults,
     );
 
     this.writePage(

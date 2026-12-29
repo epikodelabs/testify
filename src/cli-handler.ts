@@ -33,6 +33,7 @@ interface ParsedCli {
   initOnly: boolean;
   watch: boolean;
   headless: boolean;
+  headed: boolean;
   coverage: boolean;
   exclusive: boolean;
   ansiFlag: boolean;
@@ -113,6 +114,7 @@ export class CLIHandler {
       .option('-v, --version')
       .option('-w, --watch')
       .option('--headless')
+      .option('--headed')
       .option('-c, --coverage')
       .option('--exclusive')
       .option('-b, --browser <name>')
@@ -163,9 +165,15 @@ export class CLIHandler {
     const suiteValue = requireStringValue(v.suite, CLIMessages.suiteArgMissing);
 
     const unknownPositionals = positionals.filter((value) => value !== 'init');
-    if (unknownPositionals.length > 0 || positionals.filter((value) => value === 'init').length > 1) {
-      logger.error(CLIMessages.unknownCommand(unknownPositionals[0] ?? 'init'));
+    if (unknownPositionals.length > 0) {
+      logger.error(CLIMessages.unknownCommand(unknownPositionals[0]));
       throw new ExitCodeError(EXIT_CODES.INVALID_USAGE, 'Unknown command');
+    }
+    if (positionals.length > 1) {
+      // `testify init init`: init is known, so blaming it as an unknown
+      // command was a misleading diagnostic.
+      logger.error(CLIMessages.duplicateInitCommand());
+      throw new ExitCodeError(EXIT_CODES.INVALID_USAGE, 'Duplicate init command');
     }
 
     const seedRaw = requireStringValue(v.seed, CLIMessages.invalidSeed);
@@ -213,6 +221,7 @@ export class CLIHandler {
       initOnly: positionals.includes('init'),
       watch: v.watch === true,
       headless: v.headless === true,
+      headed: v.headed === true,
       coverage: v.coverage === true,
       exclusive: v.exclusive === true,
       ansiFlag: v.ansi === true,
@@ -289,6 +298,7 @@ export class CLIHandler {
       initOnly,
       watch,
       headless,
+      headed,
       coverage,
       exclusive,
       browserName,
@@ -316,6 +326,11 @@ export class CLIHandler {
         logger.error(CLIMessages.failedToInitializeProject(error));
         return getExitCode(error);
       }
+    }
+
+    if (headless && headed) {
+      logger.error(CLIMessages.conflictingHeadlessFlags());
+      return EXIT_CODES.INVALID_USAGE;
     }
 
     if (watch) {
@@ -350,6 +365,12 @@ export class CLIHandler {
       logger.flushPreparation();
       const exitCode = this.runner?.abort(signal) ?? getSignalExitCode(signal);
       logger.stopOutput();
+      // stopOutput() gates logger panels, so cleanup diagnostics must go
+      // straight to stderr or a hung browser + 5s cleanup timeout exits 130
+      // with zero indication of what went wrong.
+      const reportCleanupFailure = (error: unknown) => {
+        process.stderr.write(`Signal cleanup failed: ${error instanceof Error ? error.stack ?? error.message : String(error)}\n`);
+      };
       let cleanupTimer: NodeJS.Timeout | undefined;
       try {
         await Promise.race([
@@ -357,7 +378,7 @@ export class CLIHandler {
             try {
               await this.cleanup();
             } catch (error) {
-              logger.error(`${error instanceof Error ? error.stack ?? error.message : String(error)}`);
+              reportCleanupFailure(error);
             }
             // Windows TTY writes can still be queued when process.exit() runs.
             await Promise.all([
@@ -370,7 +391,7 @@ export class CLIHandler {
           })
         ]);
       } catch (error) {
-        logger.error(`${error instanceof Error ? error.stack ?? error.message : String(error)}`);
+        reportCleanupFailure(error);
         // Cleanup timed out or failed; force exit anyway.
       } finally {
         clearTimeout(cleanupTimer);
@@ -450,16 +471,23 @@ export class CLIHandler {
         logger.error(CLIMessages.watchIncompatibleFlags(['--browser node']));
         return EXIT_CODES.INVALID_USAGE;
       }
+      if (headed && effectiveBrowser === 'node') {
+        logger.error(CLIMessages.headedNodeIncompatible());
+        return EXIT_CODES.INVALID_USAGE;
+      }
 
       config = {
         ...config,
         headless:
-          headless ||
           effectiveBrowser === 'node'
             ? true
             : watch
               ? false
-              : (config.headless || false),
+              : headed
+                ? false
+                : headless
+                  ? true
+                  : (config.headless || false),
         coverage: coverage ? true : (config.coverage || false),
         browser: effectiveBrowser,
         // CLI contract: plain `testify` always performs a one-shot run.
@@ -480,6 +508,15 @@ export class CLIHandler {
             ? { suite: suiteValue }
             : config.selector,
       };
+
+      // Coverage from testify.json must not sneak into watch mode: the run
+      // would instrument every module (slowing each HMR rebuild) yet never
+      // generate a report. The --coverage FLAG combination already exits 2
+      // above; a config-file value gets disabled with a warning instead.
+      if (watch && config.coverage) {
+        logger.warn(CLIMessages.watchDisablesConfigCoverage());
+        config = { ...config, coverage: false };
+      }
 
       if (config.ansi) {
         setAnsiMode();

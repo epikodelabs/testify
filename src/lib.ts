@@ -1,5 +1,5 @@
 /**
- * Stable Testify 2 public API.
+ * Stable Testify public API.
  */
 
 export * from './public-api.js';

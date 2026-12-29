@@ -77,7 +77,7 @@ export class NodeArtifactHost {
         const sourceFile = specSources?.[file] ?? file;
         return [
           `    await __testifyCaptureSpecFile(${JSON.stringify(sourceFile)}, async () => {`,
-          `      await import('./${file}' + runNonce);`,
+          `      await import(${JSON.stringify(`./${file}`)} + runNonce);`,
           '    });',
         ].join('\n');
       }),

@@ -94,6 +94,8 @@ let jasmineLoadAttempts = 0;
           'All prelude modules and specs loaded',
         );
       }
+
+      window.__testifyHost?.sendUserAgent?.();
     };
   };
 

@@ -1,10 +1,7 @@
 import util from 'node:util';
-import fs from 'node:fs';
-import path from 'node:path';
 import jasmineCore from 'jasmine-core';
 import { logger } from './logger';
 import { visibleWidth, ANSI_FULL_REGEX, normalizeStackTrace, formatDurationWithUnit } from './utils';
-import { hashFile } from './file-hash';
 import { EXIT_CODES } from './exit-codes';
 import { getMaxWidth, isAnsiMode, supportsColor } from './ansi-constants';
 import { ReporterMessages } from './log-messages';
@@ -21,11 +18,7 @@ import {
 } from './ink-output';
 import { getTestifyVersion } from './testify-version';
 import { renderTerminalProgressBar } from './terminal-progress-bar';
-import {
-  appendPreparationDetails,
-  getPreparationLogDisplayPath,
-  hasPreparationLogEntries,
-} from './preparation-log';
+import { getResultCacheDisplayPath } from './result-cache';
 
 export interface EnvironmentInfo {
   node: string;
@@ -135,137 +128,16 @@ export class ConsoleReporter {
   private readonly usesDefaultPrint: boolean;
   /** Counts captured by printSummary for the final status box recap. */
   private summaryStats: { passed: number; failed: number; pending: number; totalTime: number } | null = null;
-  private specResultLogLines: string[] = [];
-  private specResultRecords: Array<{
-    file: string | null;
-    fullName: string;
-    crc32: string | null;
-    duration: number;
-    result: string;
-  }> = [];
+  private rawSpecDoneResults: any[] = [];
 
-  private getFileCrc32(file: string | null): string | null {
-    if (!file) return null;
-    try {
-      const resolved = path.resolve(process.cwd(), file);
-      if (!fs.existsSync(resolved)) return null;
-      return hashFile(resolved);
-    } catch (error) {
-      return null;
-    }
+  consumeSpecDoneResults(): any[] {
+    const results = this.rawSpecDoneResults;
+    this.rawSpecDoneResults = [];
+    return results;
   }
 
-  /** Console shows suite progress, not per-spec results; keep the full list in the log. */
-  private logSpecResults(): void {
-    appendPreparationDetails('SPEC RESULTS', this.specResultLogLines);
-
-    const files = new Map<string, {
-      file: string;
-      crc32: string | null;
-      duration: number;
-      result: string;
-    }>();
-    const mergeResult = (current: string, next: string): string => {
-      const rank = (result: string) => {
-        if (result === 'failed' || result === 'incomplete') return 4;
-        if (result === 'pending') return 3;
-        if (result === 'passed') return 2;
-        return 1;
-      };
-      return rank(next) > rank(current) ? next : current;
-    };
-    for (const record of this.specResultRecords) {
-      const key = record.file ?? '(unknown)';
-      const existing = files.get(key);
-      if (!existing) {
-        files.set(key, {
-          file: key,
-          crc32: record.crc32,
-          duration: record.duration,
-          result: record.result,
-        });
-        continue;
-      }
-      existing.duration += record.duration;
-      existing.result = mergeResult(existing.result, record.result);
-    }
-
-    const suites: Array<{
-      file: string | null;
-      fullName: string;
-      crc32: string | null;
-      duration: number;
-      result: string;
-    }> = [];
-    const summarizeSuite = (
-      suite: TestSuite,
-    ): { duration: number; result: string; file: string | null } => {
-      let duration = 0;
-      let result = 'passed';
-      let file: string | null = null;
-      let hasMixedFiles = false;
-      const mergeFile = (nextFile?: string | null) => {
-        if (!nextFile) return;
-        if (file === null) file = nextFile;
-        else if (file !== nextFile) hasMixedFiles = true;
-      };
-
-      for (const spec of suite.specs) {
-        duration += typeof spec.duration === 'number' && !Number.isNaN(spec.duration)
-          ? spec.duration
-          : 0;
-        result = mergeResult(result, spec.status);
-        mergeFile(spec.file);
-      }
-      for (const child of suite.children) {
-        const childSummary = summarizeSuite(child);
-        duration += childSummary.duration;
-        result = mergeResult(result, childSummary.result);
-        if (!childSummary.file) continue;
-        mergeFile(childSummary.file);
-      }
-
-      const resolvedFile = hasMixedFiles ? null : file;
-      suites.push({
-        file: resolvedFile,
-        fullName: suite.fullName,
-        crc32: this.getFileCrc32(resolvedFile),
-        duration,
-        result,
-      });
-      return { duration, result, file: resolvedFile };
-    };
-
-    for (const suite of this.rootSuite?.children ?? []) {
-      summarizeSuite(suite);
-    }
-
-    appendPreparationDetails('SPEC RESULTS JSON', [
-      JSON.stringify(
-        {
-          duration: formatDurationWithUnit(
-            this.specResultRecords.reduce(
-              (sum, record) => sum + record.duration,
-              0
-            )
-          ),
-          files: [...files.values()].map((entry) => ({
-            ...entry,
-            duration: formatDurationWithUnit(entry.duration),
-          })),
-          suites: suites.map((entry) => ({
-            ...entry,
-            duration: formatDurationWithUnit(entry.duration),
-          })),
-          specs: this.specResultRecords.map((entry) => ({
-            ...entry,
-            duration: formatDurationWithUnit(entry.duration),
-          })),
-        },
-        null,
-        2
-      ),
-    ]);
+  hasGlobalFailures(): boolean {
+    return this.globalFailures.length > 0 || this.failedSuites.length > 0;
   }
 
   /** Keep output readable in a terminal while preserving ASCII-only --ansi output. */
@@ -622,8 +494,7 @@ export class ConsoleReporter {
     this.failedSuites = [];
     this.pendingSpecs = [];
     this.skippedSpecs = [];
-    this.specResultLogLines = [];
-    this.specResultRecords = [];
+    this.rawSpecDoneResults = [];
     this.rootSuite = this.createRootSuite();
     this.suiteStack = [this.rootSuite];
     this.currentSuite = null;
@@ -646,7 +517,7 @@ export class ConsoleReporter {
 
   /** Facts shown under the "Test Runner Started" title: scope, order, start time. */
   private runHeaderLines(config: any): string[] {
-    const specCount = this.orderedSpecs?.length ?? config?.totalSpecsDefined ?? 0;
+    const specCount = this.orderedSpecs?.length || config?.totalSpecsDefined || 0;
     const suiteCount = Math.max(0, this.suiteById.size - 1);
     const order = config?.order?.random ? 'random order' : 'sequential order';
     const seed = config?.order?.random && config?.order?.seed !== void 0
@@ -748,6 +619,7 @@ export class ConsoleReporter {
       // tracked from the catalog so failure grouping has something to key on.
       if (!result.file && spec.file) result.file = spec.file;
     }
+    this.rawSpecDoneResults.push({ ...result });
 
     switch (status) {
       case 'passed':
@@ -768,25 +640,6 @@ export class ConsoleReporter {
       default:
         break;
     }
-
-    const duration =
-      typeof result.duration === 'number' && !Number.isNaN(result.duration)
-        ? ` (${this.formatDuration(result.duration)})`
-        : '';
-    const resolvedFile = result.file ?? spec?.file ?? null;
-    const file = resolvedFile ? ` [${resolvedFile}]` : '';
-    const fullName = result.fullName ?? spec?.fullName ?? result.description ?? result.id;
-    this.specResultLogLines.push(`[${status}] ${fullName}${duration}${file}`);
-    this.specResultRecords.push({
-      file: resolvedFile,
-      fullName,
-      crc32: this.getFileCrc32(resolvedFile),
-      duration:
-        typeof result.duration === 'number' && !Number.isNaN(result.duration)
-          ? result.duration
-          : 0,
-      result: status,
-    });
 
     this.currentSpec = null;
     this.updateStatusLine();
@@ -882,7 +735,6 @@ export class ConsoleReporter {
       );
     }
 
-    this.logSpecResults();
     this.printSummary(totalTime);
 
     this.flushResultPanel();
@@ -1282,10 +1134,14 @@ export class ConsoleReporter {
   private startResultView(): void {
     // A redirected stdout must stay append-only and free of cursor movement.
     // Browser and isolated Node runners forward events internally, but that
-    // does not change the host process's stdout TTY status.
+    // does not change the host process's stdout TTY status. Plain-ASCII mode
+    // (--ansi) and NO_COLOR must also disable the live table: it hides the
+    // cursor and emits DECAWM/erase sequences, which --ansi explicitly
+    // promises not to do.
     if (
       !this.usesDefaultPrint
-      || !process.stdout.isTTY
+      || !this.isTTY
+      || !this.showColors
     ) {
       this.resultTableUnavailable = true;
       return;
@@ -1380,7 +1236,7 @@ export class ConsoleReporter {
   }
 
   private writeResultProgress(prefix = ''): void {
-    const total = this.orderedSpecs?.length ?? this.config?.totalSpecsDefined ?? 0;
+    const total = this.orderedSpecs?.length || this.config?.totalSpecsDefined || 0;
     const percent = Math.round(this.specCount / Math.max(total, this.specCount, 1) * 100);
     const passed = Math.max(0, this.executableSpecCount - this.failureCount - this.pendingSpecs.length);
     const label = `${this.colored(['bold', 'white'], 'PROGRESS')} ${this.specCount}/${total || '?'}`;
@@ -1521,48 +1377,6 @@ export class ConsoleReporter {
   }
 
   private printSkippedSpecDetails() {
-    const logPath = getPreparationLogDisplayPath();
-
-    if (logPath) {
-      const reasonCounts = new Map<string, number>();
-      for (const spec of this.pendingSpecs) {
-        const reason =
-          this.pendingReasonText(spec)
-            .split(/\r?\n/)[0]
-            .trim() || 'No reason given';
-        reasonCounts.set(reason, (reasonCounts.get(reason) ?? 0) + 1);
-      }
-
-      appendPreparationDetails(
-        'SKIPPED SPECS',
-        this.pendingSpecs.flatMap((spec, index) => [
-          `${index + 1}. ${spec.fullName}`,
-          `   ${this.pendingReasonText(spec).replace(/\r\n?|\n/g, '\n   ')}`,
-        ]),
-      );
-
-      const sortedReasons = [...reasonCounts.entries()].sort(
-        (left, right) => right[1] - left[1]
-      );
-      const shownReasons = sortedReasons.slice(0, 5);
-      const hiddenReasonCount = sortedReasons.length - shownReasons.length;
-      const lines = [
-        ...shownReasons.map(([reason, count]) => `${count} × ${reason}`),
-        ...(hiddenReasonCount > 0
-          ? [
-              this.colored(
-                'dim',
-                `… ${hiddenReasonCount} more reason${hiddenReasonCount === 1 ? '' : 's'}`
-              ),
-            ]
-          : []),
-        this.colored('dim', `Details: ${logPath}`),
-      ];
-      if (this.appendResultSection('SKIPPED SPECS', lines, 'yellow')) return;
-      this.print(lines.join('\n') + '\n');
-      return;
-    }
-
     const indent = ' '.repeat(PANEL_CONTINUATION_INDENT);
     const lines = this.pendingSpecs.flatMap((spec, index) => [
       this.colored('brightYellow', `${SYMBOLS.skip} ${index + 1}. ${spec.fullName}`),
@@ -1588,11 +1402,9 @@ export class ConsoleReporter {
   /** Slower than this and the duration gets flagged instead of just stated. */
   private static readonly SLOW_SPEC_MS = 500;
 
-  /** Formats a millisecond duration compactly for inline use ("620ms", "1.20s"). */
+  /** Formats a millisecond duration compactly for inline use ("620ms", "1s 200ms"). */
   private formatDuration(ms: number): string {
-    return ms >= 1000
-      ? `${(ms / 1000).toFixed(2)}s`
-      : `${Math.round(ms)}ms`;
+    return formatDurationWithUnit(ms);
   }
 
   /**
@@ -1653,7 +1465,7 @@ export class ConsoleReporter {
 
     return [
       ...(counts.length > 0 ? [this.colored('white', counts.join(` ${this.separator} `))] : []),
-      this.colored('gray', `finished in ${stats.totalTime.toFixed(3)}s`),
+      this.colored('gray', `finished in ${formatDurationWithUnit(stats.totalTime * 1000)}`),
     ];
   }
 
@@ -1766,7 +1578,7 @@ export class ConsoleReporter {
     const totalSpecs = this.specById.size;
     const globalErrorCount = this.globalFailures.length;
     const executed = passed + failed + pending;
-    const duration = `${totalTime.toFixed(3)}s`;
+    const duration = formatDurationWithUnit(totalTime * 1000);
     // The final status line prints right after this and reuses the counts.
     this.summaryStats = { passed, failed, pending, totalTime };
 
@@ -1824,9 +1636,9 @@ export class ConsoleReporter {
       `finished in ${duration}`,
     ].join(` ${this.separator} `);
 
-    const logPath = hasPreparationLogEntries()
-      ? getPreparationLogDisplayPath()
-      : null;
+    // A run that persists nothing (global failures skip the result cache)
+    // must not link the previous run's cache file as if it were this run's log.
+    const logPath = this.hasGlobalFailures() ? null : getResultCacheDisplayPath();
     const summaryLines = [
       ...(statsParts.length > 0 ? [statsParts.join(`  ${this.separator}  `)] : []),
       this.colored('gray', completionRecap),

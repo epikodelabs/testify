@@ -1,0 +1,59 @@
+import { decodeWebSocketMessage, encodeWebSocketMessage } from './ws-codec';
+
+describe('WebSocket codec', () => {
+  it('round-trips structured messages through Jargon binary frames', () => {
+    const message = {
+      type: 'specDone',
+      total: 42n,
+      optional: undefined,
+      when: new Date('2026-12-29T00:00:00.000Z'),
+      tags: new Set(['a', 'b']),
+    };
+
+    const encoded = encodeWebSocketMessage(message);
+    expect(encoded).toBeInstanceOf(Uint8Array);
+    expect(decodeWebSocketMessage(encoded)).toEqual(message);
+    expect(decodeWebSocketMessage(encoded)).toBeInstanceOf(Object);
+  });
+
+  it('accepts ArrayBuffer and Buffer-backed payloads', () => {
+    const encoded = encodeWebSocketMessage({ type: 'jasmineStarted' });
+    const arrayBuffer = encoded.buffer.slice(
+      encoded.byteOffset,
+      encoded.byteOffset + encoded.byteLength,
+    ) as ArrayBuffer;
+    expect(decodeWebSocketMessage(arrayBuffer)).toEqual({ type: 'jasmineStarted' });
+    expect(decodeWebSocketMessage(Buffer.from(encoded))).toEqual({ type: 'jasmineStarted' });
+  });
+
+  it('splits strings that exceed the Jargon string frame limit', () => {
+    const large = 'x'.repeat(200_000);
+    const message = { type: 'hmr:update', data: { content: large } };
+    const decoded = decodeWebSocketMessage(encodeWebSocketMessage(message));
+    expect(decoded.data.content).toBe(large);
+  });
+
+  it('sanitizes functions and cycles before encoding', () => {
+    const value: any = { type: 'specDone', callback: () => {}, nested: { ok: true } };
+    value.self = value;
+
+    const decoded = decodeWebSocketMessage(encodeWebSocketMessage(value));
+    expect(decoded).toEqual({
+      type: 'specDone',
+      nested: { ok: true },
+      self: '[Circular]',
+    });
+  });
+
+  it('rejects JSON text frames: the protocol is Jargon binary only', () => {
+    // Text frames must fail with a clear diagnostic rather than being fed to
+    // the binary decoder (which would report a confusing field-type error).
+    expect(() => decodeWebSocketMessage('{"type":"hmr:ready"}')).toThrowError(
+      /Jargon binary protocol/,
+    );
+    const frame = Buffer.from(JSON.stringify({ type: 'jasmineDone' }));
+    expect(() => decodeWebSocketMessage(frame, false)).toThrowError(
+      /Jargon binary protocol/,
+    );
+  });
+});

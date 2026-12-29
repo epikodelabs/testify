@@ -1,3 +1,5 @@
+import { getBrowserJargonRuntimeSource } from './browser-jargon-runtime';
+
 export interface BrowserWebSocketReporterScriptOptions {
   initialSeed: number;
   initialRandom: boolean;
@@ -12,14 +14,104 @@ export function getBrowserWebSocketReporterScript(
   } = options;
 
   return `
+${getBrowserJargonRuntimeSource()}
+
+const __testifyJargonLargeStringBytes = 60000;
+const __testifyJargonStringChunkBytes = 500000;
+const __testifyJargonBinaryStringMarker = '__testify_jargon_binary_string__';
+const __testifyJargonEncoder = new TextEncoder();
+const __testifyJargonDecoder = new TextDecoder();
+
+function prepareForJargon(value, ancestors) {
+  if (typeof value === 'string') {
+    const bytes = __testifyJargonEncoder.encode(value);
+    if (bytes.byteLength <= __testifyJargonLargeStringBytes) return value;
+    const chunks = [];
+    for (let offset = 0; offset < bytes.byteLength; offset += __testifyJargonStringChunkBytes) {
+      chunks.push(bytes.slice(offset, offset + __testifyJargonStringChunkBytes));
+    }
+    const wrapped = {};
+    wrapped[__testifyJargonBinaryStringMarker] = chunks;
+    return wrapped;
+  }
+  if (typeof value === 'function') return undefined;
+  if (value === null || typeof value !== 'object') return value;
+  if (value instanceof Date || ArrayBuffer.isView(value)) return value;
+  const active = ancestors || new Set();
+  if (active.has(value)) return '[Circular]';
+  active.add(value);
+  let result;
+  if (Array.isArray(value)) {
+    result = value.map((item) => prepareForJargon(item, active));
+  } else if (value instanceof Map) {
+    result = new Map(Array.from(value, ([key, item]) => [
+      prepareForJargon(key, active),
+      prepareForJargon(item, active),
+    ]));
+  } else if (value instanceof Set) {
+    result = new Set(Array.from(value, (item) => prepareForJargon(item, active)));
+  } else {
+    result = {};
+    for (const key of Object.keys(value)) {
+      const item = value[key];
+      if (typeof item === 'function') continue;
+      result[key] = prepareForJargon(item, active);
+    }
+  }
+  active.delete(value);
+  return result;
+}
+
+function restoreFromJargon(value) {
+  if (Array.isArray(value)) return value.map(restoreFromJargon);
+  if (value === null || typeof value !== 'object') return value;
+  if (value instanceof Date || ArrayBuffer.isView(value)) return value;
+  if (value instanceof Map) {
+    return new Map(Array.from(value, ([key, item]) => [
+      restoreFromJargon(key),
+      restoreFromJargon(item),
+    ]));
+  }
+  if (value instanceof Set) {
+    return new Set(Array.from(value, restoreFromJargon));
+  }
+  const keys = Object.keys(value);
+  if (keys.length === 1 && keys[0] === __testifyJargonBinaryStringMarker) {
+    const chunks = value[keys[0]];
+    if (Array.isArray(chunks)) {
+      const byteChunks = chunks.map((chunk) =>
+        chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk)
+      );
+      const total = byteChunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
+      const combined = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of byteChunks) {
+        combined.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      return __testifyJargonDecoder.decode(combined);
+    }
+  }
+  const restored = {};
+  for (const [key, item] of Object.entries(value)) {
+    restored[key] = restoreFromJargon(item);
+  }
+  return restored;
+}
+
 function WebSocketEventForwarder() {
   this.ws = null;
   this.connected = false;
   this.intentionallyClosed = false;
   this.messageQueue = [];
+  this.pendingFinish = false;
   this.currentSpecId = null;
   this.pendingSpecFailures = new Map();
   this.globalFailures = [];
+  this.preRunFailures = [];
+  this.cachedById = {};
+  this.cachedResults = [];
+  this.hasStarted = false;
   this.attributedFailureSignatures = new Set();
   this.errorHooksInstalled = false;
 
@@ -132,6 +224,18 @@ function WebSocketEventForwarder() {
       return;
     }
 
+    if (!self.hasStarted) {
+      if (
+        !self.preRunFailures.some(
+          (entry) =>
+            self.failureSignature(entry) === signature,
+        )
+      ) {
+        self.preRunFailures.push(failure);
+      }
+      return;
+    }
+
     if (
       self.globalFailures.some(
         (entry) =>
@@ -228,6 +332,7 @@ function WebSocketEventForwarder() {
             : []
         ),
         ...self.globalFailures,
+        ...self.preRunFailures,
       ],
       self.attributedFailureSignatures,
     );
@@ -235,43 +340,60 @@ function WebSocketEventForwarder() {
 
   this.installErrorHooks();
 
+  this.sendUserAgent = function () {
+    self.send({
+      type: 'userAgent',
+      data: {
+        userAgent: navigator.userAgent,
+        appName: navigator.appName,
+        appVersion: navigator.appVersion,
+        platform: navigator.platform,
+        vendor: navigator.vendor,
+        language: navigator.language,
+        languages: navigator.languages,
+        orderedSuites: self.getOrderedSuites(${seed}, ${random}).map(suite => ({
+          id: suite.id,
+          description: suite.description,
+          fullName: suite.getFullName ? suite.getFullName() : suite.description
+        })),
+        orderedSpecs: self.getOrderedSpecs(${seed}, ${random}).map(spec => ({
+          id: spec.id,
+          description: spec.description,
+          fullName: spec.getFullName ? spec.getFullName() : spec.description
+        }))
+      },
+      timestamp: Date.now()
+    });
+  };
+
   this.connect = function () {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = protocol + '//' + window.location.host;
 
     self.ws = new WebSocket(wsUrl);
+    self.ws.binaryType = 'arraybuffer';
 
     self.ws.onopen = () => {
       self.connected = true;
       console.log('WebSocket connected to', wsUrl);
 
-      self.send({
-        type: 'userAgent',
-        data: {
-          userAgent: navigator.userAgent,
-          appName: navigator.appName,
-          appVersion: navigator.appVersion,
-          platform: navigator.platform,
-          vendor: navigator.vendor,
-          language: navigator.language,
-          languages: navigator.languages,
-          orderedSuites: self.getOrderedSuites(${seed}, ${random}).map(suite => ({
-            id: suite.id,
-            description: suite.description,
-            fullName: suite.getFullName ? suite.getFullName() : suite.description
-          })),
-          orderedSpecs: self.getOrderedSpecs(${seed}, ${random}).map(spec => ({
-            id: spec.id,
-            description: spec.description,
-            fullName: spec.getFullName ? spec.getFullName() : spec.description
-          }))
-        },
-        timestamp: Date.now()
-      });
-
       while (self.messageQueue.length > 0) {
         const msg = self.messageQueue.shift();
         self.send(msg);
+      }
+
+      // A jasmineDone that only reached the offline queue must be published
+      // before the runner is told the page finished; the reconnect loop kept
+      // the socket alive for exactly this flush.
+      if (self.pendingFinish && self.messageQueue.length === 0) {
+        self.pendingFinish = false;
+        window.jasmineFinished = true;
+        if (!window.HMRClient) {
+          setTimeout(() => {
+            self.intentionallyClosed = true;
+            if (self.ws) self.ws.close();
+          }, 1000);
+        }
       }
     };
 
@@ -294,9 +416,19 @@ function WebSocketEventForwarder() {
 
     self.ws.onmessage = async (event) => {
       try {
-        const message = JSON.parse(event.data);
+        const message = restoreFromJargon(Jargon.decode(event.data));
         if (window.HMRClient && (message.type === 'hmr:connected' || message.type === 'hmr:update')) {
           await window.HMRClient.handleMessage(message);
+        } else if (message.type === 'hmr:error') {
+          // Surface watcher/rebuild failures in the page too; otherwise the
+          // browser keeps running stale specs with no visible indication.
+          console.error('🔥 HMR error on server:', message.error);
+          if (typeof window.__testifyWatchStatus === 'function') {
+            window.__testifyWatchStatus(
+              'error',
+              'HMR error: ' + (message.error || 'rebuild failed'),
+            );
+          }
         }
       } catch (err) {
         console.error('Failed to handle WebSocket message:', err);
@@ -307,13 +439,15 @@ function WebSocketEventForwarder() {
   this.send = function (msg) {
     if (self.connected && self.ws && self.ws.readyState === WebSocket.OPEN) {
       try {
-        self.ws.send(JSON.stringify(msg));
+        self.ws.send(Jargon.encode(prepareForJargon(msg)));
+        return true;
       } catch (err) {
         console.error('Failed to send WebSocket message:', err);
+        return false;
       }
-    } else {
-      self.messageQueue.push(msg);
     }
+    self.messageQueue.push(msg);
+    return false;
   };
 
   this.getAllSpecs = function () {
@@ -389,7 +523,13 @@ function WebSocketEventForwarder() {
   };
 
   // Jasmine reporter hooks
+  this.setCachedResults = function (cachedById, cachedResults) {
+    self.cachedById = cachedById || {};
+    self.cachedResults = cachedResults || [];
+  };
+
   this.jasmineStarted = function (config) {
+    self.hasStarted = true;
     self.currentSpecId = null;
     self.pendingSpecFailures.clear();
     self.globalFailures = [];
@@ -427,14 +567,27 @@ function WebSocketEventForwarder() {
   this.specDone = function (result) {
     const mergedResult =
       self.mergePendingSpecFailures(result);
+    const cached = result
+      ? self.cachedById[result.id]
+      : undefined;
 
     if (self.currentSpecId === result.id) {
       self.currentSpecId = null;
     }
 
+    const reportResult = cached
+      ? {
+          ...cached,
+          id: result.id,
+          description: result.description ?? cached.description,
+          fullName: result.fullName ?? cached.fullName,
+          filename: result.filename ?? cached.filename,
+        }
+      : mergedResult;
+
     self.send({
       type: 'specDone',
-      ...mergedResult,
+      ...reportResult,
       timestamp: Date.now()
     });
   };
@@ -457,23 +610,39 @@ function WebSocketEventForwarder() {
   this.jasmineDone = function (result) {
     self.currentSpecId = null;
 
+    const hasCachedFailure = self.cachedResults.some((cached) =>
+      cached && (cached.status === 'failed' || cached.overallStatus === 'failed')
+    );
+    const finalResult = hasCachedFailure && result
+      ? { ...result, overallStatus: 'failed' }
+      : result;
     const coverage = globalThis.__coverage__;
-    self.send({
+    const delivered = self.send({
       type: 'jasmineDone',
-      ...result,
+      ...finalResult,
       failedExpectations:
-        self.collectRunLevelFailures(result),
-      coverage: coverage ? JSON.stringify(coverage) : null,
+        self.collectRunLevelFailures(finalResult),
+      // Send the coverage map as a structured value: the Jargon binary
+      // protocol encodes objects natively, so there is no JSON string step.
+      coverage: coverage ?? null,
       timestamp: Date.now()
     });
 
-    window.jasmineFinished = true;
+    // The runner polls jasmineFinished and then tears the page down, and
+    // onclose never reconnects once it is set — so only mark the run finished
+    // after the completion message actually reached the socket. If it sits in
+    // the offline queue, keep reconnecting; the flush in onopen publishes it.
+    if (delivered) {
+      window.jasmineFinished = true;
 
-    if (!window.HMRClient) {
-      setTimeout(() => {
-        self.intentionallyClosed = true;
-        if (self.ws) self.ws.close();
-      }, 1000);
+      if (!window.HMRClient) {
+        setTimeout(() => {
+          self.intentionallyClosed = true;
+          if (self.ws) self.ws.close();
+        }, 1000);
+      }
+    } else {
+      self.pendingFinish = true;
     }
   };
 }

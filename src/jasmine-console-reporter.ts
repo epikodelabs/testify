@@ -6,7 +6,7 @@ import {
   type LiveTerminalView,
 } from './ink-output';
 import { ANSI_FULL_REGEX, isAnsiMode, supportsColor } from './ansi-constants';
-import { wrapLine } from './utils';
+import { formatDurationWithUnit, wrapLine } from './utils';
 import {
   installConsoleCapture,
   type ConsoleCapture,
@@ -24,10 +24,6 @@ type FailureResult = {
   passedExpectations?: Array<unknown>;
 };
 
-/**
- * A reporter that prints spec and suite results to the console.
- * A ConsoleReporter is installed by default.
- */
 /**
  * A reporter that prints spec and suite results to the console.
  * A ConsoleReporter is installed by default.
@@ -60,7 +56,9 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
   private usesDefaultOutput = true;
 
   randomSeedReproductionCmd(seed: number | string) {
-    return 'jasmine --random=true --seed=' + seed;
+    // Must match the flags ts-jasmine-cli actually parses: --random is a
+    // boolean flag and --seed takes the number as its value.
+    return 'jasmine --random --seed=' + seed;
   }
 
   recordGlobalFailure(failure: {
@@ -284,8 +282,9 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
 
     this.printNewline();
 
-    const seconds = result ? result.totalTime / 1000 : 0;
-    this.print('Finished in ' + seconds + ' ' + this.plural('second', seconds));
+    // Integer-unit durations, matching the terminal summary and run-log JSON
+    // convention (formatDurationWithUnit) instead of raw decimal seconds.
+    this.print('Finished in ' + formatDurationWithUnit(result ? result.totalTime : 0));
     this.printNewline();
 
     if (result && result.overallStatus === 'incomplete') {
@@ -411,7 +410,7 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
       : [];
     const counters = `${this.colored('green', `✓ ${this.passedSpecCount} passed`)}  ${this.colored('red', `✕ ${this.failureCount} failed`)}  ${this.colored('yellow', `◌ ${this.pendingSpecs.length} skipped`)}`;
     return renderTerminalPanel(
-      `TEST RUN ${this.separator} ${seconds.toFixed(3)}s`,
+      `TEST RUN ${this.separator} ${formatDurationWithUnit(seconds * 1000)}`,
       [...progressLines, counters],
       this.failureCount > 0 ? 'red' : 'green',
       this.showColors,

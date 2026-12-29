@@ -10,6 +10,7 @@ import { EXIT_CODES, ExitCodeError } from './exit-codes';
 import { Logger, logger } from './logger';
 import { HmrManager } from './hmr-manager';
 import { isTestSessionUpgrade, testSessionCookie } from './local-test-server';
+import { decodeWebSocketMessage } from './ws-codec';
 
 describe('Error signaling boundaries', () => {
   beforeEach(() => {
@@ -138,7 +139,12 @@ describe('Error signaling boundaries', () => {
     rejectScan(new Error('scan failed'));
     await Promise.resolve();
     await Promise.resolve();
-    expect(socket.send).toHaveBeenCalledWith(JSON.stringify({ type: 'hmr:connected', specFiles: [], enabled: true }));
+    expect(socket.send).toHaveBeenCalledTimes(1);
+    expect(decodeWebSocketMessage(socket.send.calls.mostRecent().args[0])).toEqual({
+      type: 'hmr:connected',
+      specFiles: [],
+      enabled: true,
+    });
     socket.readyState = 3;
     await manager.cleanup();
   });

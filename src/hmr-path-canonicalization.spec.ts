@@ -126,7 +126,7 @@ describe('HMR path canonicalization', () => {
     await (manager as any).handleFileRemove(path.join(directory, 'removed.spec.ts'));
 
     expect(updates).toEqual([
-      jasmine.objectContaining({ type: 'test-remove', path: 'stub.spec.mjs' }),
+      jasmine.objectContaining({ type: 'test-remove', paths: ['stub.spec.mjs'] }),
     ]);
   });
 

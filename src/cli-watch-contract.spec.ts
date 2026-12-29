@@ -177,7 +177,7 @@ describe('Testify CLI watch contract', () => {
       );
 
     expect(messagesSource).toContain(
-      'Generated HMR-enabled test page: index.html',
+      'HMR index.html generated',
     );
   });
 });

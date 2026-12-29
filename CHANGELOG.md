@@ -1,12 +1,54 @@
 # Changelog
 
-## 1.0.64 - 2026-12-28
+## 1.0.66 - 2026-12-29
+
+### Added
+
+- Use the Jargon binary codec for WebSocket communication, with chunked encoding for large strings. JSON text frames are not part of the protocol and are rejected with a clear diagnostic.
+- Improve HMR and watch mode with consistent dependency analysis, cleaner status output, a visible browser status page, and a new `--headed` option.
+- Format `jasmine` CLI durations with integer units, matching the testify summary convention.
+
+### Fixed
+
+- Warm-cache runs no longer crash with `ERR_MODULE_NOT_FOUND` after a browser-mode build overwrote node-mode artifacts with unhashed chunk imports.
+- The browser page marks a run finished only after `jasmineDone` reached the socket; a queued completion is flushed on reconnect instead of being stranded behind the no-reconnect guard.
+- A reporter exception during `jasmineDone` no longer skips the `testsCompleted` emit (which turned finished runs into completion-timeout internal errors).
+- `hmr:error` broadcasts are surfaced in the browser page console.
+- `--timeout` applies in watch mode: the per-spec timeout script waits for the asynchronously booting Jasmine namespace instead of throwing a silent ReferenceError.
+- Preparation-card diagnostics are flushed on every early-return exit path, so redirected/CI runs no longer exit 3 or 4 with zero output.
+- `--ansi`/`NO_COLOR` disables the live result table's cursor control, as the flag documents.
+- Generated runner code interpolates filenames and env values via `JSON.stringify`, so spec filenames with quotes or odd config values no longer break every run.
+- The isolated Node child captures `unhandledRejection`/`uncaughtException` as global failures (like the in-process runner) instead of dying and discarding all results.
+- Result-cache replay matches cached results by `fullName` first, preventing duplicate descriptions from cross-binding results between files; cached failures outside the active selection no longer flip the reported verdict.
+- `testify init init` reports a duplicate-command error instead of "Unknown command: init".
+- Watch mode ignores `coverage: true` from testify.json (with a warning) instead of instrumenting every rebuild and discarding the results.
+- Signal-cleanup failures are written directly to stderr instead of being dropped after output shutdown.
+- Unknown-browser warnings no longer claim a Node.js fallback that never happens.
+- `mergeUserConfig` honors explicit falsy overrides such as `sourcemap: false`.
+- Dependency graphs resolve `./foo.js` specifiers from TypeScript importers to `foo.ts` when it exists, matching the bundler.
+
+## 1.0.65 - 2026-12-29
 
 ### Added
 
 - Add `--no-cache` CLI flag to force a full rebuild and complete test run.
-- Write structured run-log JSON with durations, CRC32 hashes, and results per spec, suite, and file.
+- Write structured run-log JSON with durations, CRC32 hashes, and results per spec and file.
 - Cache compiled files and test results by CRC32 with transitive dependency invalidation.
+
+### Changed
+
+- Replace the separate per-run log file with the result-cache JSON; the test summary links to it.
+
+## 1.0.64 - 2026-12-28
+
+### Fixed
+
+- Correct the source output base for projects with separate test directories.
+
+### Changed
+
+- Use `node:` protocol for built-in imports and resolve lint findings across the codebase and test specs.
+- Refresh dependencies (rollup 5, and the npm-minor-patch group).
 
 ## 1.0.63 - 2026-12-18
 

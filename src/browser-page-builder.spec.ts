@@ -81,6 +81,22 @@ describe('BrowserPageBuilder', () => {
       'globalThis.global ??= globalThis;',
     );
   });
+  it('shows watch mode guidance and an animated status on the HMR page', () => {
+    const builder =
+      new BrowserPageBuilder(config);
+
+    const html = builder.buildHmr();
+
+    expect(html).toContain('class="testify-watch"');
+    expect(html).toContain('Watching for changes');
+    expect(html).toContain('session.tests()');
+    expect(html).toContain('session.help()');
+    expect(html).toContain('@keyframes testify-watch-pulse');
+    expect(html).toContain('prefers-reduced-motion');
+    expect(html).toContain('window.__testifyWatchStatus');
+    expect(html).toContain('class="jasmine_html-reporter"');
+  });
+
   it('installs a static Jasmine specFilter for a suite selector', () => {
     const builder = new BrowserPageBuilder({
       ...config,

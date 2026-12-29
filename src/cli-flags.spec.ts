@@ -238,6 +238,52 @@ describe('Testify CLI flags', () => {
     expect(getConfig().headless).toBe(true);
   });
 
+  it('supports --headed as the opposite of --headless and overrides config headless', async () => {
+    (ConfigManager.loadViteJasmineBrowserConfig as jasmine.Spy).and.returnValue(
+      baseConfig({ headless: true }),
+    );
+    process.argv = ['node', 'testify', '--headed'];
+    const { getConfig } = stubSuccessfulRunner();
+
+    await CLIHandler.run();
+
+    expect(getConfig().headless).toBe(false);
+  });
+
+  it('supports explicit --headless over a headed config', async () => {
+    (ConfigManager.loadViteJasmineBrowserConfig as jasmine.Spy).and.returnValue(
+      baseConfig({ headless: false }),
+    );
+    process.argv = ['node', 'testify', '--headless'];
+    const { getConfig } = stubSuccessfulRunner();
+
+    await CLIHandler.run();
+
+    expect(getConfig().headless).toBe(true);
+  });
+
+  it('rejects combining --headless and --headed', async () => {
+    spyOn(logger, 'error');
+    process.argv = ['node', 'testify', '--headless', '--headed'];
+
+    const exitCode = await CLIHandler.run();
+
+    expect(exitCode).toBe(EXIT_CODES.INVALID_USAGE);
+    expect(logger.error).toHaveBeenCalledWith(
+      jasmine.stringMatching(/--headless.*--headed/),
+    );
+  });
+
+  it('rejects --headed with --browser node', async () => {
+    spyOn(logger, 'error');
+    process.argv = ['node', 'testify', '--headed', '--browser', 'node'];
+
+    const exitCode = await CLIHandler.run();
+
+    expect(exitCode).toBe(EXIT_CODES.INVALID_USAGE);
+    expect(logger.error).toHaveBeenCalledWith(jasmine.stringMatching(/--headed/));
+  });
+
   it('rejects watch mode combined with --browser NODE', async () => {
     spyOn(logger, 'error');
     process.argv = ['node', 'testify', '--watch', '--browser', 'NODE'];

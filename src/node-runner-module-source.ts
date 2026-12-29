@@ -125,6 +125,7 @@ export async function run(reporter, selector, resultCache) {
   const cachedState = {
     cachedById: {},
     cachedResults: [],
+    activeSpecIds: null,
   };
   const effectiveReporter =
     createCachedResultReporter(
@@ -206,8 +207,14 @@ ${imports}
       () => catalog,
       {
         execute: async (plan) => {
+          cachedState.activeSpecIds = new Set(plan.specIds);
+          const cachedResults = cachedState.cachedResults.filter(
+            (cached) => cachedState.activeSpecIds.has(cached.id),
+          );
           const cachedIds = new Set(
-            Object.keys(cachedState.cachedById),
+            Object.keys(cachedState.cachedById).filter(
+              (id) => cachedState.activeSpecIds.has(id),
+            ),
           );
           const livePlan =
             cachedIds.size === 0
@@ -224,14 +231,14 @@ ${imports}
               livePlan,
             );
           const combinedSpecResults =
-            cachedState.cachedResults.length === 0
+            cachedResults.length === 0
               ? liveResult.specResults
               : [
                   ...liveResult.specResults,
-                  ...cachedState.cachedResults,
+                  ...cachedResults,
                 ];
           const result =
-            cachedState.cachedResults.length === 0
+            cachedResults.length === 0
               ? liveResult
               : summarizeExecutionResults(
                   combinedSpecResults,
@@ -251,11 +258,11 @@ ${imports}
       },
       () => ({
         random:
-          ${config.jasmineConfig?.env?.random ?? false},
+          ${JSON.stringify(config.jasmineConfig?.env?.random ?? false)},
         seed:
-          ${(config.jasmineConfig?.env as any)?.seed ?? 0},
+          ${JSON.stringify((config.jasmineConfig?.env as any)?.seed ?? 0)},
         stopOnFailure:
-          ${config.jasmineConfig?.env?.stopSpecOnExpectationFailure ?? false}
+          ${JSON.stringify(config.jasmineConfig?.env?.stopSpecOnExpectationFailure ?? false)}
       }),
     );
 
@@ -270,6 +277,8 @@ ${imports}
 `
     .replace(
       'JASMINE_CORE_URL_PLACEHOLDER',
-      jasmineCoreUrl,
+      // Function replacement: a URL containing $& or $' would otherwise be
+      // expanded as a replacement pattern.
+      () => jasmineCoreUrl,
     );
 }

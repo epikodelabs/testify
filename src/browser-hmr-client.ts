@@ -14,6 +14,16 @@ window.HMRClient = (function() {
     return task;
   }
 
+  function reportWatchStatus(state, message) {
+    if (typeof window.__testifyWatchStatus === 'function') {
+      window.__testifyWatchStatus(state, message);
+    }
+  }
+
+  function specFileLabel(count) {
+    return count + ' spec ' + (count === 1 ? 'file' : 'files');
+  }
+
   function normalizeHmrPath(filePath) {
     if (
       typeof normalizeTestifyFilePath === 'function'
@@ -103,9 +113,11 @@ window.HMRClient = (function() {
     }
 
     cleanSuite(topSuite);
-    console.log(
-      \`🧹 Detached catalog entries for file: \${normalizedFilePath}\`
-    );
+    if (specIds.size > 0 || suiteIds.size > 0) {
+      console.log(
+        \`🧹 Detached catalog entries for file: \${normalizedFilePath}\`
+      );
+    }
   }
 
   async function hotUpdateSpec(filePath) {
@@ -130,20 +142,23 @@ window.HMRClient = (function() {
       module,
     );
 
-    console.log(
-      '✅ Hot updated Jasmine registrations from:',
-      normalizedFilePath,
-    );
-
     return module;
   }
 
   async function handleMessage(message) {
     if (message.type === 'hmr:connected') {
       console.log('🔥 HMR enabled on server');
+      reportWatchStatus('loading', 'Loading specs...');
       if (window.loadSpecs) {
         await window.loadSpecs(message.specFiles);
       }
+      const specFiles = Array.isArray(message.specFiles) ? message.specFiles : [];
+      reportWatchStatus(
+        'ready',
+        specFiles.length > 0
+          ? 'Watching for changes · ' + specFileLabel(specFiles.length) + ' loaded'
+          : 'Watching for changes'
+      );
       return;
     }
 
@@ -153,53 +168,79 @@ window.HMRClient = (function() {
 
       if (update.type === 'full-reload') {
         console.log('🔄 Full reload required');
+        reportWatchStatus('reloading', 'Full reload required');
         location.reload();
         return;
       }
 
-      const updatePath =
-        normalizeHmrPath(
-          update.path,
-        );
+      // The server batches a whole rebuild pass into one message; the legacy
+      // single-path shape is still accepted.
+      const updatePaths = (
+        Array.isArray(update.paths)
+          ? update.paths
+          : [update.path]
+      )
+        .filter((entry) => entry)
+        .map((entry) => normalizeHmrPath(entry));
+
+      if (updatePaths.length === 0) return;
 
       if (update.type === 'test-remove') {
-        detachFilePathSuites(
-          updatePath,
-        );
+        for (const updatePath of updatePaths) {
+          detachFilePathSuites(
+            updatePath,
+          );
 
-        moduleRegistry.delete(
-          updatePath,
-        );
+          moduleRegistry.delete(
+            updatePath,
+          );
+        }
 
         console.log(
-          '🗑️ Removed test registrations:',
-          updatePath,
+          '🗑️ Removed test registrations for ' +
+          updatePaths.length +
+          ' file(s)',
+        );
+        reportWatchStatus(
+          'updated',
+          'Removed ' + specFileLabel(updatePaths.length)
         );
 
         return;
       }
 
       console.log(
-        '🔥 Hot updating:',
-        updatePath,
+        '🔥 Hot updating ' +
+        updatePaths.length +
+        ' spec file(s)',
+      );
+      reportWatchStatus(
+        'updating',
+        'Hot updating ' + specFileLabel(updatePaths.length) + '...'
       );
 
-      try {
-        await hotUpdateSpec(
-          updatePath,
-        );
-
-        console.log(
-          '✅ HMR update applied:',
-          updatePath,
-        );
-      } catch (err) {
-        console.error(
-          'x  HMR update failed:',
-          err,
-        );
-        location.reload();
+      for (const updatePath of updatePaths) {
+        try {
+          await hotUpdateSpec(
+            updatePath,
+          );
+        } catch (err) {
+          console.error(
+            'x  HMR update failed:',
+            updatePath,
+            err,
+          );
+          reportWatchStatus('error', 'HMR update failed · reloading');
+          location.reload();
+          return;
+        }
       }
+
+      reportWatchStatus(
+        'updated',
+        'Hot updated ' + specFileLabel(updatePaths.length) +
+          ' at ' + new Date().toLocaleTimeString()
+      );
     }
   }
 

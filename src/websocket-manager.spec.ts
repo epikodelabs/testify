@@ -124,6 +124,43 @@ describe('WebSocketManager', () => {
     await manager.cleanup();
   });
 
+  it('emits testsCompleted even when the reporter jasmineDone hook throws', async () => {
+    const manager = new WebSocketManager(
+      { scanDir: async () => [] } as any,
+      { outDir: 'dist' } as any,
+      http.createServer(),
+      {
+        jasmineStarted() {},
+        suiteStarted() {},
+        specStarted() {},
+        specDone() {},
+        suiteDone() {},
+        jasmineDone() {
+          throw new Error('reporter rendering boom');
+        },
+      },
+    );
+
+    const completion = new Promise<any>((resolve) => {
+      manager.once('testsCompleted', resolve);
+    });
+
+    (manager as any).handleWebSocketMessage({ type: 'jasmineStarted' });
+    (manager as any).handleWebSocketMessage({
+      type: 'jasmineDone',
+      overallStatus: 'passed',
+      failedExpectations: [],
+    });
+
+    // Without isolating the reporter call, the throw skipped the emit and the
+    // runner waited out its completion timeout as INTERNAL_ERROR.
+    await expectAsync(completion).toBeResolvedTo(
+      jasmine.objectContaining({ success: true }),
+    );
+
+    await manager.cleanup();
+  });
+
   it('handles malformed null or missing-data messages without throwing', async () => {
     const userAgent = jasmine.createSpy('userAgent');
     const manager = new WebSocketManager(

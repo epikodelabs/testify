@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createBuildCacheSignature } from './build-cache';
 import { hashBuffer } from './file-hash';
 import { logger } from './logger';
-import { norm } from './utils';
+import { formatDurationWithUnit, norm, parseDurationWithUnit } from './utils';
 import type { ExecutionSpecResult } from './execution-result';
 import type { ViteJasmineConfig } from './vite-jasmine-config';
 
@@ -11,6 +11,17 @@ export const RESULT_CACHE_FILE_NAME = '.testify-result-cache.json';
 export const RESULT_CACHE_VERSION = 1;
 const RESULT_CACHE_FILE_PATTERN =
   /^\.testify-result-cache-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}-\d{3}\.json$/;
+
+let activeResultCachePath: string | null = null;
+
+export function setResultCacheDisplayPath(filePath: string | null): void {
+  activeResultCachePath = filePath;
+}
+
+export function getResultCacheDisplayPath(): string | null {
+  if (!activeResultCachePath) return null;
+  return norm(path.relative(process.cwd(), activeResultCachePath)) || activeResultCachePath;
+}
 
 export interface ResultCacheEntry {
   crc32: string;
@@ -49,34 +60,54 @@ export function getResultCachePath(outDir: string, date = new Date()): string {
   return path.join(outDir, createResultCacheFileName(date));
 }
 
-function findLatestResultCachePath(outDir: string): string | null {
-  if (!fs.existsSync(outDir)) return null;
-  const candidates = fs
-    .readdirSync(outDir)
-    .filter((name) => isResultCacheFileName(name))
-    .map((name) => {
-      const filePath = path.join(outDir, name);
-      return { filePath, mtimeMs: fs.statSync(filePath).mtimeMs, name };
-    })
-    .sort((left, right) => right.mtimeMs - left.mtimeMs || right.name.localeCompare(left.name));
-  return candidates[0]?.filePath ?? null;
+export function getLatestResultCachePath(outDir: string): string | null {
+  // Called outside loadResultCache's try block (and from beginPreparation and
+  // cleanOutputDirectory): a cache file vanishing mid-scan or an EBUSY/EPERM
+  // from antivirus must degrade to a cache miss, never abort the whole run.
+  try {
+    if (!fs.existsSync(outDir)) return null;
+    const candidates = fs
+      .readdirSync(outDir)
+      .filter((name) => isResultCacheFileName(name))
+      .map((name) => {
+        const filePath = path.join(outDir, name);
+        return { filePath, mtimeMs: fs.statSync(filePath).mtimeMs, name };
+      })
+      .sort((left, right) => right.mtimeMs - left.mtimeMs || right.name.localeCompare(left.name));
+    return candidates[0]?.filePath ?? null;
+  } catch (error) {
+    logger.warn(
+      `Ignoring unreadable result cache directory: ${error instanceof Error ? error.message : String(error)}`
+    );
+    return null;
+  }
+}
+
+export function getActiveResultCachePath(outDir: string): string {
+  return getLatestResultCachePath(outDir) ?? getResultCachePath(outDir);
 }
 
 export function isResultCacheEnabled(config: ViteJasmineConfig): boolean {
   return (
-    config.browser === 'node' &&
     !config.coverage &&
     !config.watch &&
-    !config.fileFilter &&
-    !config.selector &&
     !config.jasmineConfig?.env?.stopSpecOnExpectationFailure
   );
 }
 
 export function createResultCacheSignature(config: ViteJasmineConfig): string {
+  const browser = config.browser ?? 'chrome';
+  const mode =
+    browser === 'node'
+      ? 'node'
+      : config.headless
+        ? 'headless'
+        : 'headed';
   return hashBuffer(
     JSON.stringify({
       build: createBuildCacheSignature(config),
+      browser,
+      mode,
       timeout: config.jasmineConfig?.env?.timeout ?? null,
       random: config.jasmineConfig?.env?.random ?? null,
       stopSpecOnExpectationFailure:
@@ -114,7 +145,21 @@ function normalizeResultFilenames(result: ExecutionSpecResult): ExecutionSpecRes
   if (typeof normalized.filename === 'string') {
     normalized.filename = norm(normalized.filename);
   }
+  const duration = (normalized as { duration?: unknown }).duration;
+  if (typeof duration === 'string') {
+    const parsed = parseDurationWithUnit(duration);
+    if (parsed !== undefined) normalized.duration = parsed;
+  }
   return normalized;
+}
+
+function serializeResultDuration(result: ExecutionSpecResult): ExecutionSpecResult {
+  const duration = (result as { duration?: unknown }).duration;
+  if (typeof duration !== 'number' || !Number.isFinite(duration)) return result;
+  return {
+    ...result,
+    duration: formatDurationWithUnit(duration),
+  } as unknown as ExecutionSpecResult;
 }
 
 function normalizeResultCacheManifest(manifest: ResultCacheManifest): ResultCacheManifest {
@@ -139,19 +184,13 @@ function normalizeResultCacheManifest(manifest: ResultCacheManifest): ResultCach
 }
 
 export function loadResultCache(outDir: string): ResultCacheManifest | null {
-  const cachePath = findLatestResultCachePath(outDir);
+  const cachePath = getLatestResultCachePath(outDir);
   if (!cachePath) return null;
 
   try {
     const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
-    if (!parsed || typeof parsed !== 'object') return null;
-    if (parsed.version !== RESULT_CACHE_VERSION) return null;
-    if (typeof parsed.configSignature !== 'string') return null;
-    if (!parsed.specs || typeof parsed.specs !== 'object') return null;
-    for (const entry of Object.values(parsed.specs)) {
-      if (!isValidEntry(entry)) return null;
-    }
-    return normalizeResultCacheManifest(parsed as ResultCacheManifest);
+    if (!isResultCacheManifest(parsed)) return null;
+    return normalizeResultCacheManifest(parsed);
   } catch (error) {
     logger.warn(
       `Ignoring unreadable result cache: ${error instanceof Error ? error.message : String(error)}`
@@ -160,18 +199,39 @@ export function loadResultCache(outDir: string): ResultCacheManifest | null {
   }
 }
 
+function isResultCacheManifest(candidate: unknown): candidate is ResultCacheManifest {
+  if (!candidate || typeof candidate !== 'object') return false;
+  const manifest = candidate as Record<string, unknown>;
+  return (
+    manifest.version === RESULT_CACHE_VERSION &&
+    typeof manifest.configSignature === 'string' &&
+    !!manifest.specs &&
+    typeof manifest.specs === 'object' &&
+    Object.values(manifest.specs as Record<string, unknown>).every(isValidEntry)
+  );
+}
+
 export function saveResultCache(
   outDir: string,
   manifest: ResultCacheManifest,
+  filePath: string = getResultCachePath(outDir),
 ): void {
   try {
-    fs.mkdirSync(outDir, { recursive: true });
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
     const normalized = normalizeResultCacheManifest(manifest);
+    for (const entry of Object.values(normalized.specs)) {
+      entry.specResults = entry.specResults.map(serializeResultDuration);
+    }
+    // Atomic write: an interrupted run must not leave a truncated file that
+    // matches the cache pattern and gets discarded (or worse, linked from the
+    // summary) on the next run.
+    const tempPath = `${filePath}.${process.pid}.tmp`;
     fs.writeFileSync(
-      getResultCachePath(outDir),
+      tempPath,
       JSON.stringify(normalized, null, 2),
       'utf8'
     );
+    fs.renameSync(tempPath, filePath);
   } catch (error) {
     logger.warn(
       `Unable to write result cache: ${error instanceof Error ? error.message : String(error)}`
@@ -205,11 +265,18 @@ function mapCachedFileResults(
   const remaining = results.map((result: any) => ({ ...result }));
   const mapped: any[] = [];
   for (const spec of specs) {
-    const index = remaining.findIndex(
-      (cached: any) =>
-        cached.fullName === spec.fullName ||
-        cached.description === spec.description
+    // Match on fullName first; the description-only fallback can cross-bind
+    // duplicate descriptions ("should create") to the wrong spec. Use it only
+    // for legacy entries without a fullName, and only when unambiguous.
+    let index = remaining.findIndex(
+      (cached: any) => cached.fullName === spec.fullName
     );
+    if (index === -1) {
+      const byDescription = remaining.filter(
+        (cached: any) => !cached.fullName && cached.description === spec.description
+      );
+      if (byDescription.length === 1) index = remaining.indexOf(byDescription[0]);
+    }
     if (index === -1) return null;
     const [cached] = remaining.splice(index, 1);
     mapped.push({
@@ -267,15 +334,25 @@ function createCachedResultReporter(reporter: any, cachedState: any) {
     specDone(...args: any[]) {
       const [result] = args;
       const cached = result ? cachedState.cachedById[result.id] : undefined;
-      return call('specDone', cached ? [cached] : args);
+      const active = cached && (
+        !cachedState.activeSpecIds ||
+        cachedState.activeSpecIds.has(result.id)
+      );
+      return call('specDone', active ? [cached] : args);
     },
     suiteDone(...args: any[]) {
       return call('suiteDone', args);
     },
     jasmineDone(...args: any[]) {
       const [result] = args;
+      // Only cached failures inside the active selection may flip the run:
+      // an unselected file's stale failure otherwise contradicted the exit
+      // code (report FAILED, result passed) for --suite/--file runs.
       const hasCachedFailure = cachedState.cachedResults.some(
-        (cached: any) => cached.status === 'failed'
+        (cached: any) =>
+          cached.status === 'failed' &&
+          (!cachedState.activeSpecIds ||
+            cachedState.activeSpecIds.has(cached.id))
       );
       const adjusted = hasCachedFailure
         ? { ...result, overallStatus: 'failed' }

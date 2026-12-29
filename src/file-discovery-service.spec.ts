@@ -485,7 +485,7 @@ describe('FileDiscoveryService', () => {
     }
   });
 
-  it('reports browser exclusions with their dependency chain', async () => {
+  it('reports browser exclusions as a summary without per-file details', async () => {
     const root =
       fs.mkdtempSync(
         path.join(
@@ -540,16 +540,9 @@ describe('FileDiscoveryService', () => {
           'via Node-only imports',
         ),
       );
-      expect(warnSpy).toHaveBeenCalledWith(
-        jasmine.stringContaining(
-          'uses-node.spec.ts',
-        ),
-      );
-      expect(warnSpy).toHaveBeenCalledWith(
-        jasmine.stringContaining(
-          '(imports "fs")',
-        ),
-      );
+      const warning = String(warnSpy.calls.mostRecent().args[0]);
+      expect(warning).not.toContain('uses-node.spec.ts');
+      expect(warning).not.toContain('(imports "fs")');
     } finally {
       fs.rmSync(
         root,

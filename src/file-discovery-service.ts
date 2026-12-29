@@ -338,7 +338,6 @@ export class FileDiscoveryService {
         droppedSpecFiles.length,
         droppedSrcFiles.length,
         this.summarizeBrowserExclusions(entries),
-        entries,
       ),
     );
   }

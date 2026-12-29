@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import { WebSocketServer, WebSocket } from 'ws';
 import http from 'node:http';
 import JSONCleaner from './json-cleaner';
+import { decodeWebSocketMessage, encodeWebSocketMessage } from './ws-codec';
 import { Reporter } from './compound-reporter';
 import { HmrManager, HmrUpdate } from './hmr-manager';
 import { FileDiscoveryService } from './file-discovery-service';
@@ -22,6 +23,8 @@ export class WebSocketManager extends EventEmitter {
   private failedSuitesCount: number = 0;
   private pendingSpecsCount: number = 0;
   private cleanupPromise: Promise<void> | null = null;
+  /** True when the page reported that its selector matched zero specs. */
+  selectorMatchedNothing: boolean = false;
 
   constructor(private fileDiscovery: FileDiscoveryService, private config: ViteJasmineConfig, private server: http.Server, private reporter: Reporter) {
     super();
@@ -40,9 +43,9 @@ export class WebSocketManager extends EventEmitter {
     this.wss.on('connection', (ws: WebSocket) => {
       this.wsClients.push(ws);
       
-      ws.on('message', (data: Buffer) => {
+      ws.on('message', (data: unknown, isBinary: boolean) => {
         try {
-          const message = this.jsonCleaner.parse(data.toString());
+          const message = decodeWebSocketMessage(data, isBinary);
           this.handleWebSocketMessage(message);
         } catch (error) {
           logger.error(WebSocketMessages.failedToParseMessage(error));
@@ -127,14 +130,28 @@ export class WebSocketManager extends EventEmitter {
           break;
 
         case 'jasmineDone':
-          this.reporter?.jasmineDone(message);
+          // A rendering failure in the reporter must not swallow the run
+          // verdict: testsCompleted below is what releases the runner, and
+          // skipping it turns a finished suite into a 5s INTERNAL_ERROR wait.
+          try {
+            this.reporter?.jasmineDone(message);
+          } catch (error) {
+            logger.error(WebSocketMessages.errorHandlingMessage(error));
+          }
 
-          // A malformed coverage payload must not turn a green run into a
-          // failure: report it and still emit testsCompleted with no coverage.
+          // Coverage arrives as a structured Jargon value (the wire protocol
+          // is binary-only), but it is still routed through the JSON cleaner
+          // so report generation only ever sees JSON-safe data. A malformed
+          // payload must not turn a green run into a failure: report it and
+          // still emit testsCompleted with no coverage.
           let coverage: unknown = null;
           if (message.coverage) {
             try {
-              coverage = this.jsonCleaner.parse(message.coverage);
+              coverage = this.jsonCleaner.parse(
+                typeof message.coverage === 'string'
+                  ? message.coverage
+                  : JSON.stringify(message.coverage),
+              );
             } catch (error) {
               logger.error(WebSocketMessages.coverageParseFailed(error));
             }
@@ -155,6 +172,12 @@ export class WebSocketManager extends EventEmitter {
 
         case 'session:exit':
           this.emit('sessionExitRequested');
+          break;
+
+        case 'selectorMatchedNothing':
+          // The page's suite filter selected zero specs; the runner turns
+          // this into INVALID_USAGE instead of a silent green zero-test run.
+          this.selectorMatchedNothing = true;
           break;
 
         case 'hmr:ready':
@@ -194,7 +217,7 @@ export class WebSocketManager extends EventEmitter {
   }
 
   private broadcast(message: any): void {
-    const data = JSON.stringify(message);
+    const data = encodeWebSocketMessage(message);
     this.wsClients.forEach(client => {
       if (client.readyState === WebSocket.OPEN) {
         client.send(data);
@@ -204,7 +227,7 @@ export class WebSocketManager extends EventEmitter {
 
   private sendToClient(client: WebSocket, message: any): void {
     if (client.readyState === WebSocket.OPEN) {
-      client.send(JSON.stringify(message));
+      client.send(encodeWebSocketMessage(message));
     }
   }
 

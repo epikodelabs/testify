@@ -1,10 +1,6 @@
 import { getMaxWidth, supportsColor } from './ansi-constants';
 import { replacePlaceholders } from './symbols';
 import { sanitizeTerminalText } from './utils';
-import {
-  appendPreparationWarning,
-  hasPreparationLog,
-} from './preparation-log';
 import { errorHint } from './preparation-error-insights';
 import {
   InkTextStyle,
@@ -244,9 +240,6 @@ export class Logger {
     }
     const cleanedMessage = this.cleanPreparationMessage(message);
     item.message = cleanedMessage;
-    if (severity === 'warn' && hasPreparationLog()) {
-      appendPreparationWarning(cleanedMessage);
-    }
     const nextStatus: PreparationStatus = severity === 'error'
       ? 'failed'
       : severity === 'warn'
@@ -277,6 +270,20 @@ export class Logger {
     if (message) item.message = this.cleanPreparationMessage(message);
     if (item.status !== 'warning' && item.status !== 'failed') {
       item.status = 'complete';
+    }
+    if (this.preparationActiveLabel === item.label) {
+      this.preparationActiveLabel = null;
+    }
+    this.syncPreparationLines();
+  }
+
+  preparationSkip(label: string, message?: string): void {
+    if ((areTestLogsSuppressed() && this.outputEnabled) || this.preparationFlushed) return;
+    const item = this.preparationItems?.find((candidate) => candidate.label === label.trim());
+    if (!item) return;
+    if (message) item.message = this.cleanPreparationMessage(message);
+    if (item.status === 'pending' || item.status === 'running') {
+      item.status = 'skipped';
     }
     if (this.preparationActiveLabel === item.label) {
       this.preparationActiveLabel = null;
@@ -376,18 +383,6 @@ export class Logger {
   warn(msg: string, hint?: string): void {
     if (areTestLogsSuppressed() && this.outputEnabled) return;
     if (this.preparationLines) {
-      if (hasPreparationLog()) {
-        const cleaned = this.cleanPreparationMessage(msg);
-        appendPreparationWarning(cleaned, hint);
-        // Keep only the headline in-terminal; the full diagnostic lives in
-        // the log so a long exclusion list cannot grow the preparation card.
-        this.preparationDiagnostic(
-          'warning',
-          cleaned.split('\n')[0].trim(),
-          hint,
-        );
-        return;
-      }
       this.preparationDiagnostic('warning', msg, hint);
       return;
     }
@@ -575,8 +570,10 @@ export class Logger {
 
   private syncPreparationLines(): void {
     if (!this.preparationItems) return;
+    const rich = this.outputEnabled && process.stdout.isTTY && supportsColor();
     const diagnostics = this.preparationDiagnostics ?? [];
     this.preparationLines = [
+      ...(rich ? [PANEL_RULE] : []),
       ...this.preparationItems.map((item) => this.renderPreparationItem(item)),
       ...(diagnostics.length > 0 ? [PANEL_RULE] : []),
       ...diagnostics.flatMap((diagnostic) =>
@@ -686,21 +683,29 @@ export class Logger {
 
     const isError = diagnostic.severity === 'error';
     const symbol = rich
-      ? renderTerminalText(isError ? '✕' : '!', {
+      ? renderTerminalText(isError ? '×' : '!', {
           bold: true,
           color: isError ? 'redBright' : 'yellow',
         })
       : isError
         ? '[ERROR]'
         : '[WARN]';
-    // Rich rows spell the severity out next to the glyph; plain rows let the
-    // [ERROR]/[WARN] glyph carry it alone instead of stuttering the label.
-    const labelText = (isError ? 'ERROR' : 'WARNING').padEnd(12);
+    // Rich rows use relaxed lowercase badges; plain rows keep [ERROR]/[WARN].
+    const labelText = (
+      rich
+        ? isError ? 'error' : 'heads up'
+        : isError ? 'ERROR' : 'WARNING'
+    ).padEnd(11);
     const label = rich
       ? renderTerminalText(labelText, {
           bold: true,
           color: isError ? 'redBright' : 'yellow',
         })
+      : '';
+    const displayStepLabel = diagnostic.stepLabel
+      ? rich
+        ? this.formatRichStepLabel(diagnostic.stepLabel)
+        : diagnostic.stepLabel
       : '';
     const context = diagnostic.stepLabel ? `[${diagnostic.stepLabel}] ` : '';
     const lines = diagnostic.message.split('\n').filter(Boolean);
@@ -708,11 +713,20 @@ export class Logger {
     const detailIndent = rich
       ? `${' '.repeat(3)}${' '.repeat(labelText.length)} `
       : ' '.repeat(symbol.length + 2);
-    const rendered = body.map((line, index) => {
+    const rendered = this.formatRichCompatibilityWarning(
+      diagnostic,
+      symbol,
+      label,
+      detailIndent,
+      rich,
+    ) ?? body.map((line, index) => {
       if (index === 0) {
-        const headline = rich
-          ? renderTerminalText(`${context}${line}`, { bold: true, color: isError ? 'redBright' : 'yellow' })
+        const headlineText = rich && displayStepLabel
+          ? `${displayStepLabel} · ${line}`
           : `${context}${line}`;
+        const headline = rich
+          ? renderTerminalText(headlineText, { bold: true, color: isError ? 'redBright' : 'yellow' })
+          : headlineText;
         return label
           ? `${symbol}  ${label} ${headline}`
           : `${symbol}  ${headline}`;
@@ -730,12 +744,74 @@ export class Logger {
         ? renderTerminalText('↳', { color: 'yellow' })
         : '->';
       const hintText = rich
-        ? renderTerminalText(`Hint: ${diagnostic.hint}`, { color: 'yellow' })
+        ? renderTerminalText(`tip: ${diagnostic.hint}`, { color: 'yellow' })
         : `Hint: ${diagnostic.hint}`;
       rendered.push(`${detailIndent}${hintSymbol}  ${hintText}`);
     }
 
     return rendered;
+  }
+
+  /**
+   * Formats single-line browser compatibility exclusion summaries into a
+   * scannable three-row block in rich terminals while leaving plain output
+   * and custom multi-line messages untouched.
+   */
+  private formatRichCompatibilityWarning(
+    diagnostic: PreparationDiagnostic,
+    symbol: string,
+    label: string,
+    detailIndent: string,
+    rich: boolean,
+  ): string[] | null {
+    if (!rich || diagnostic.severity !== 'warning') return null;
+    if (diagnostic.message.includes('\n')) return null;
+
+    const match =
+      /^Browser compatibility excluded (\d+) spec file\(s\) and (\d+) source file\(s\) from this browser run(?: \(([^)]+)\))?\.?$/
+        .exec(diagnostic.message);
+    if (!match) return null;
+
+    const specCount = Number.parseInt(match[1], 10);
+    const srcCount = Number.parseInt(match[2], 10);
+    const rawBreakdown = match[3] ?? '';
+    const specLabel = specCount === 1 ? 'spec' : 'specs';
+    const srcLabel = srcCount === 1 ? 'source' : 'sources';
+    const stepLabel = diagnostic.stepLabel
+      ? this.formatRichStepLabel(diagnostic.stepLabel)
+      : '';
+    const headlineText = stepLabel
+      ? `${stepLabel} · browser check`
+      : 'browser check';
+
+    const rows = [
+      `${symbol}  ${label} ${renderTerminalText(headlineText, { bold: true, color: 'yellow' })}`,
+      `${detailIndent}${renderTerminalText(`skipped ${specCount} ${specLabel} & ${srcCount} ${srcLabel}`, { color: 'yellow' })}`,
+    ];
+
+    if (rawBreakdown) {
+      const parts = rawBreakdown
+        .split(',')
+        .map((part) =>
+          part
+            .trim()
+            .replace(/\bvia\s+/i, '')
+            .replace(/\bNode-only\b/i, 'node'),
+        )
+        .filter(Boolean);
+      if (parts.length > 0) {
+        rows.push(
+          `${detailIndent}${renderTerminalText(parts.join(' · '), { color: 'gray', dimColor: true })}`,
+        );
+      }
+    }
+
+    return rows;
+  }
+
+  private formatRichStepLabel(label: string): string {
+    const normalized = label.trim().toLowerCase();
+    return normalized === 'execute' ? 'run' : normalized;
   }
 
   private renderPreparationItem(item: PreparationItem): string {
@@ -745,7 +821,7 @@ export class Logger {
     const rich = this.outputEnabled && process.stdout.isTTY && supportsColor();
     const symbols: Record<PreparationStatus, string> = rich
       ? {
-          pending: '○',
+          pending: '·',
           running: '●',
           complete: '✓',
           warning: '!',
@@ -772,7 +848,8 @@ export class Logger {
       bold: item.status === 'running' || item.status === 'failed',
       color: colors[item.status],
     }) : symbols[item.status];
-    const labelText = item.label.padEnd(12);
+    const displayLabel = rich ? this.formatRichStepLabel(item.label) : item.label;
+    const labelText = displayLabel.padEnd(11);
     const label = rich ? renderTerminalText(labelText, {
       bold: item.status === 'running' || item.status === 'failed',
       color: item.status === 'running'
@@ -781,7 +858,10 @@ export class Logger {
           ? 'yellow'
           : item.status === 'failed'
             ? 'red'
-            : undefined,
+            : item.status === 'skipped' || item.status === 'pending'
+              ? 'gray'
+              : undefined,
+      dimColor: item.status === 'pending',
     }) : labelText;
     const message = rich ? renderTerminalText(item.message, {
       color: item.status === 'pending' || item.status === 'skipped'
@@ -791,7 +871,7 @@ export class Logger {
           : item.status === 'failed'
             ? 'red'
             : undefined,
-      dimColor: item.status === 'pending' || item.status === 'skipped',
+      dimColor: item.status === 'pending',
     }) : item.message;
     return `${symbol}  ${label} ${message}`;
   }
@@ -853,15 +933,19 @@ export class Logger {
     const rich = this.outputEnabled && process.stdout.isTTY && supportsColor();
     const failed = this.preparationHasErrors();
     const context = rich
-      ? this.preparationContext
+      ? this.preparationContext.toLowerCase()
       : this.preparationContext
           .split('·')
           .map(part => part.trim())
           .join(' - ');
-    const heading = failed ? 'PREPARATION FAILED' : 'PREPARING TEST ENVIRONMENT';
+    const heading = rich
+      ? failed ? 'Hit a snag setting up' : 'Getting things ready'
+      : failed ? 'PREPARATION FAILED' : 'PREPARING TEST ENVIRONMENT';
     const tone = failed ? 'red' : 'magenta';
     const title = context
-      ? `${heading}${rich ? '  ·  ' : ' - '}${context}`
+      ? rich
+        ? this.formatRichPreparationTitle(heading, context, tone)
+        : `${heading} - ${context}`
       : heading;
 
     // Files, pipes and CI captures keep the section boundary, but render it
@@ -884,6 +968,23 @@ export class Logger {
       true,
       true,
     );
+  }
+
+  private formatRichPreparationTitle(
+    heading: string,
+    context: string,
+    tone: string,
+  ): string {
+    const budget = Math.max(1, getMaxWidth() - 11);
+    const minGap = 2;
+    const gap = budget - heading.length - context.length;
+    const coloredContext = renderTerminalText(context, {
+      color: 'gray',
+    });
+    if (gap >= minGap) {
+      return `${renderTerminalText(heading, { bold: true, color: tone })}${' '.repeat(gap)}${coloredContext}`;
+    }
+    return `${renderTerminalText(heading, { bold: true, color: tone })}  ${renderTerminalText('·', { color: 'gray', dimColor: true })}  ${coloredContext}`;
   }
 
   private errorPrefix(): string {

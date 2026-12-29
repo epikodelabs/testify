@@ -3,7 +3,6 @@ import { pathToFileURL } from 'node:url';
 import type { ExecutionResult } from './execution-result';
 import type { TestSelector } from './test-selection';
 import type { ResultCacheReplayInput } from './result-cache';
-import { appendLogText } from './preparation-log';
 
 const reporterEvents = [
   'setCatalog', 'jasmineStarted', 'suiteStarted', 'specStarted',
@@ -13,6 +12,20 @@ const reporterEvents = [
 const bootstrap = `
   const onMessage = async ({ runner, selector, coverage, suppressConsoleLogs, events, resultCacheEntries }) => {
     globalThis.__testifySuppressLogs = true;
+    // A stray rejection or exception must not kill the child mid-run and
+    // discard every result ("exited before completing"). Mirror the
+    // in-process runner: record it as a global failure, finish the run, and
+    // force the internal-error exit code on the result.
+    const globalFailures = [];
+    const recordGlobalFailure = (globalErrorType) => (error) => {
+      globalFailures.push({
+        globalErrorType,
+        message: error instanceof Error ? (error.message || String(error)) : String(error),
+        ...(error instanceof Error && error.stack ? { stack: error.stack } : {}),
+      });
+    };
+    process.on('unhandledRejection', recordGlobalFailure('unhandledRejection'));
+    process.on('uncaughtException', recordGlobalFailure('uncaughtException'));
     if (suppressConsoleLogs) {
       for (const method of ['log', 'info', 'debug', 'trace', 'warn', 'table']) console[method] = () => {};
     }
@@ -34,6 +47,11 @@ const bootstrap = `
     try {
       const { run } = await import(runner);
       const result = await run(reporter, selector, resultCacheEntries);
+      if (globalFailures.length > 0) {
+        result.globalFailures = [...(result.globalFailures ?? []), ...globalFailures];
+        // EXIT_CODES.INTERNAL_ERROR; the bootstrap cannot import modules.
+        result.exitCode = 4;
+      }
       await sendCompletion({ result, coverage: coverage ? globalThis.__coverage__ : undefined });
     } catch (error) {
       await sendCompletion({
@@ -72,10 +90,8 @@ export class NodeCliExecution {
     });
     this.child = child;
     const output: Array<{ stream: NodeJS.WriteStream; chunk: Buffer }> = [];
-    const hiddenOutput: string[] = [];
     child.stdout!.on('data', (chunk: Buffer) => {
-      if (options.suppressConsoleLogs) hiddenOutput.push(chunk.toString());
-      else output.push({ stream: process.stdout, chunk });
+      if (!options.suppressConsoleLogs) output.push({ stream: process.stdout, chunk });
     });
     child.stderr!.on('data', (chunk: Buffer) => {
       output.push({ stream: process.stderr, chunk });
@@ -108,13 +124,6 @@ export class NodeCliExecution {
         if (this.child === child) this.child = undefined;
         if (!options.suppressConsoleLogs || !completion) {
           for (const { stream, chunk } of output) stream.write(chunk);
-        } else {
-          // The terminal hides child output while suppressing console logs;
-          // keep it in the run log instead of discarding it.
-          for (const { chunk } of output) hiddenOutput.push(chunk.toString());
-        }
-        if (hiddenOutput.length > 0) {
-          appendLogText('CONSOLE OUTPUT', hiddenOutput.join(''));
         }
         if (failure) reject(failure);
         else if (completion && code === 0) resolve(completion);

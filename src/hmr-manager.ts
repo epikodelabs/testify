@@ -8,6 +8,10 @@ import { ViteConfigBuilder } from './vite-config-builder';
 import { glob } from 'glob';
 import picomatch from 'picomatch';
 import { FileDiscoveryService } from './file-discovery-service';
+import {
+  buildDependencyGraph as buildSharedDependencyGraph,
+  computeAffectedFiles,
+} from './dependency-graph';
 import { logger } from './logger';
 import { HmrMessages } from './log-messages';
 
@@ -27,9 +31,14 @@ export interface HmrUpdate {
     | 'full-reload'
     | 'test-update'
     | 'test-remove';
-  path: string;
+  /**
+   * Compiled artifact names covered by this update. One rebuild pass emits a
+   * single batched message for every rebuilt spec instead of one message per
+   * file, so the browser applies the batch with one summary log rather than
+   * flooding the CLI with forwarded per-file console output.
+   */
+  paths: string[];
   timestamp: number;
-  content?: string;
   affectedTests?: string[];
   reason?: string;
 }
@@ -79,6 +88,8 @@ export class HmrManager extends EventEmitter {
   };
 
   private dependencyGraph: Map<string, Set<string>> = new Map();
+  /** Test seam: overrides the dynamically imported Vite build function. */
+  private viteBuild: ((config: any) => Promise<any>) | null = null;
   private reverseDependencyGraph: Map<string, Set<string>> = new Map();
   private pathAliases: Record<string, string> = {};
   private rebuildMode: 'all' | 'selective' = 'selective';
@@ -92,8 +103,8 @@ export class HmrManager extends EventEmitter {
     '**/index.*' // root-level index files
   ];
 
-  private primarySrcDir: string;
-  private primaryTestDir: string;
+  private srcDirs: string[];
+  private testDirs: string[];
 
   constructor(
     private fileDiscovery: FileDiscoveryService,
@@ -105,10 +116,13 @@ export class HmrManager extends EventEmitter {
     super();
     this.selectedSpecFiles = options?.selectedSpecFiles
       ? new Set(options.selectedSpecFiles.map(file => this.normalizedAbsolutePath(file))) : undefined;
-    const srcDir = Array.isArray(config.srcDirs) && config.srcDirs.length > 0 ? config.srcDirs[0] : './src';
-    const testDir = Array.isArray(config.testDirs) && config.testDirs.length > 0 ? config.testDirs[0] : './tests';
-    this.primarySrcDir = this.normalizedAbsolutePath(srcDir);
-    this.primaryTestDir = this.normalizedAbsolutePath(testDir);
+    // Track EVERY configured dir: classification used to consult only index 0,
+    // so specs in additional testDirs were invisible to HMR (no rebuild, no
+    // update, no error) while initial discovery scanned all of them.
+    const srcDirs = Array.isArray(config.srcDirs) && config.srcDirs.length > 0 ? config.srcDirs : ['./src'];
+    const testDirs = Array.isArray(config.testDirs) && config.testDirs.length > 0 ? config.testDirs : ['./tests'];
+    this.srcDirs = srcDirs.map(dir => this.normalizedAbsolutePath(dir));
+    this.testDirs = testDirs.map(dir => this.normalizedAbsolutePath(dir));
     this.pathAliases = (this.viteConfigBuilder as any).createPathAliases();
     if (options?.fileFilter) this.fileFilter = { ...this.fileFilter, ...options.fileFilter };
     if (options?.rebuildMode) this.rebuildMode = options.rebuildMode;
@@ -164,9 +178,8 @@ export class HmrManager extends EventEmitter {
     const normalized = this.normalizedAbsolutePath(filePath);
 
     if (
-      !this.isWithinDirectory(
-        normalized,
-        this.primaryTestDir,
+      !this.testDirs.some(
+        (dir) => this.isWithinDirectory(normalized, dir),
       )
     ) {
       return false;
@@ -186,14 +199,31 @@ export class HmrManager extends EventEmitter {
     const normalized = this.normalizedAbsolutePath(filePath);
 
     return (
-      this.isWithinDirectory(
-        normalized,
-        this.primarySrcDir,
+      this.srcDirs.some(
+        (dir) => this.isWithinDirectory(normalized, dir),
       ) &&
       !this.isTestFile(
         normalized,
       )
     );
+  }
+
+  /** The configured dir containing filePath (first match), for display paths. */
+  private containingDir(filePath: string, dirs: string[]): string {
+    const normalized = this.normalizedAbsolutePath(filePath);
+    return dirs.find(dir => this.isWithinDirectory(normalized, dir)) ?? dirs[0];
+  }
+
+  /** The dir a file's display path is relative to (test dirs take priority). */
+  private displayDirFor(filePath: string): string {
+    return this.isTestFile(filePath)
+      ? this.containingDir(filePath, this.testDirs)
+      : this.containingDir(filePath, this.srcDirs);
+  }
+
+  private isWithinAnyTestDir(dirPath: string): boolean {
+    const normalized = this.normalizedAbsolutePath(dirPath);
+    return this.testDirs.some(dir => this.isWithinDirectory(normalized, dir));
   }
 
   private normalizedAbsolutePath(filePath: string): string {
@@ -313,117 +343,25 @@ export class HmrManager extends EventEmitter {
   }
 
   /**
-   * Rebuilds the dependency graph entry for the given files
+   * Rebuilds the dependency graph using the same AST-based graph builder as
+   * result-cache invalidation, so both paths agree on local imports, aliases,
+   * query imports, type-only imports, and dynamic imports.
    */
-  private async buildDependencyGraph(files: string[]): Promise<void> {
-    // ✅ FIX: Filter out non-existent files before processing
-    const existingFiles = files.filter(fs.existsSync);
-    
-    for (const file of existingFiles) {
-      const normalizedFile = norm(file);
-      
-      const oldDeps = this.dependencyGraph.get(normalizedFile);
-
-      if (oldDeps) {
-        for (const oldDep of oldDeps) {
-          this.reverseDependencyGraph.get(oldDep)?.delete(normalizedFile);
+  private async buildDependencyGraph(): Promise<void> {
+    const existingFiles = this.allFiles.filter(fs.existsSync);
+    this.dependencyGraph = buildSharedDependencyGraph(
+      existingFiles,
+      this.pathAliases,
+    );
+    this.reverseDependencyGraph = new Map();
+    for (const [file, dependencies] of this.dependencyGraph) {
+      for (const dependency of dependencies) {
+        if (!this.reverseDependencyGraph.has(dependency)) {
+          this.reverseDependencyGraph.set(dependency, new Set());
         }
-      }
-
-      const newDeps = await this.extractDependencies(file);
-      if (newDeps.size === 0 && !fs.existsSync(normalizedFile)) {
-        // File no longer exists: purge orphaned graph entries
-        this.dependencyGraph.delete(normalizedFile);
-      } else {
-        this.dependencyGraph.set(normalizedFile, newDeps);
-      }
-
-      for (const newDep of newDeps) {
-        if (!this.reverseDependencyGraph.has(newDep)) {
-          this.reverseDependencyGraph.set(newDep, new Set());
-        }
-        this.reverseDependencyGraph.get(newDep)!.add(normalizedFile);
+        this.reverseDependencyGraph.get(dependency)!.add(file);
       }
     }
-
-    // Prune empty entries from reverse dependency graph to prevent memory leaks
-    for (const [key, set] of this.reverseDependencyGraph) {
-      if (set.size === 0) {
-        this.reverseDependencyGraph.delete(key);
-      }
-    }
-  }
-
-  private async extractDependencies(filePath: string): Promise<Set<string>> {
-    // ✅ FIX: Skip if file doesn't exist
-    if (!fs.existsSync(filePath)) {
-      return new Set();
-    }
-    
-    const deps = new Set<string>();
-    try {
-      const content = fs.readFileSync(filePath, 'utf-8');
-      const importRegex = /(?:import|export).*?from\s+['"]([^'"]+)['"]/g;
-      const requireRegex = /require\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
-
-      let match;
-      while ((match = importRegex.exec(content)) !== null) {
-        const resolved = this.resolveImport(filePath, match[1]);
-        if (resolved) deps.add(norm(resolved));
-      }
-      while ((match = requireRegex.exec(content)) !== null) {
-        const resolved = this.resolveImport(filePath, match[1]);
-        if (resolved) deps.add(norm(resolved));
-      }
-    } catch (error) {
-      logger.error(HmrMessages.cannotExtractDependencies(filePath, (error as Error).message));
-    }
-    return deps;
-  }
-
-  private resolveImport(fromFile: string, importPath: string): string | null {
-    if (!fs.existsSync(fromFile)) {
-      return null;
-    }
-    
-    if (!importPath.startsWith('.') && !importPath.startsWith('/')) {
-      const aliasResolved = this.resolvePathAlias(importPath);
-      return aliasResolved || null;
-    }
-
-    const dir = path.dirname(fromFile);
-    let resolved = path.resolve(dir, importPath);
-    const extensions = [...this.fileFilter.extensions!, ''];
-
-    if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) return resolved;
-
-    for (const ext of extensions) {
-      const withExt = resolved + ext;
-      if (fs.existsSync(withExt) && fs.statSync(withExt).isFile()) return withExt;
-
-      const indexFile = path.join(resolved, `index${ext}`);
-      if (fs.existsSync(indexFile) && fs.statSync(indexFile).isFile()) return indexFile;
-    }
-
-    return null;
-  }
-
-  private resolvePathAlias(importPath: string): string | null {
-    const extensions = [...this.fileFilter.extensions!, ''];
-    for (const [alias, aliasPath] of Object.entries(this.pathAliases)) {
-      if (importPath === alias || importPath.startsWith(alias.replace(/\/\*$/, '') + '/')) {
-        const relativePart = importPath.slice(alias.replace(/\/\*$/, '').length);
-        const resolvedBase = norm(path.join(aliasPath.replace(/\/\*$/, ''), relativePart));
-        for (const ext of extensions) {
-          const withExt = resolvedBase + ext;
-          if (fs.existsSync(withExt) && fs.statSync(withExt).isFile()) return withExt;
-
-          const indexFile = path.join(resolvedBase, `index${ext}`);
-          if (fs.existsSync(indexFile) && fs.statSync(indexFile).isFile()) return indexFile;
-        }
-      }
-    }
-    return null;
   }
 
   private getFilesToRebuild(changedFile: string): Set<string> {
@@ -435,31 +373,29 @@ export class HmrManager extends EventEmitter {
       return filesToRebuild;
     }
 
-    const queue = [this.toCanonicalEventPath(changedFile)];
-    const visited = new Set<string>();
-
-    while (queue.length) {
-      const current = queue.shift()!;
-      if (visited.has(current)) continue;
-
-      visited.add(current);
-      
-      // ✅ FIX: Only add to rebuild set if file exists
-      if (fs.existsSync(current)) {
-        filesToRebuild.add(current);
-      }
-
-      const dependents = this.reverseDependencyGraph.get(current);
-      if (dependents) {
-        dependents.forEach(d => {
-          // ✅ FIX: Only queue dependents that exist
-          if (fs.existsSync(d)) {
-            queue.push(d);
-          }
+    const normalized = this.toCanonicalEventPath(changedFile);
+    if (this.isTestFile(normalized)) {
+      // A changed spec invalidates itself and any specs importing it; its own
+      // dependency subtree's sibling specs are unrelated to the edit.
+      const queue = [normalized];
+      const visited = new Set<string>();
+      while (queue.length) {
+        const current = queue.shift()!;
+        if (visited.has(current)) continue;
+        visited.add(current);
+        if (fs.existsSync(current)) filesToRebuild.add(current);
+        this.reverseDependencyGraph.get(current)?.forEach((dependent) => {
+          if (fs.existsSync(dependent)) queue.push(dependent);
         });
       }
+      return filesToRebuild;
     }
 
+    // Same affected-set algorithm as result-cache invalidation: the changed
+    // source subtree plus every transitive dependent.
+    for (const file of computeAffectedFiles([normalized], this.dependencyGraph)) {
+      if (fs.existsSync(file)) filesToRebuild.add(file);
+    }
     return filesToRebuild;
   }
 
@@ -473,12 +409,12 @@ export class HmrManager extends EventEmitter {
 
   async start(): Promise<void> {
     const watchDirs = [...(this.config.srcDirs || []), ...(this.config.testDirs || [])].filter(Boolean);
-    const watchTargets = watchDirs.length > 0 ? watchDirs : [this.primarySrcDir, this.primaryTestDir];
+    const watchTargets = watchDirs.length > 0 ? watchDirs : [...this.srcDirs, ...this.testDirs];
     await this.initializeTrackedFiles(watchTargets);
     // Populate reverse dependencies before the first edit. Without this,
     // the first library-source change has no known dependent spec and is
     // incorrectly treated as a rebuild with nothing to execute.
-    await this.buildDependencyGraph(this.allFiles);
+    await this.buildDependencyGraph();
     if (this.stopped) throw new Error('HMR startup cancelled during cleanup');
     const watcher = this.createWatcher(watchTargets);
     this.watcher = watcher;
@@ -577,9 +513,9 @@ export class HmrManager extends EventEmitter {
       if (!this.allFiles.includes(filePath)) {
         this.allFiles.push(filePath);
         
-        const fileType = this.isTestFile(filePath) ? 'test' : 
+        const fileType = this.isTestFile(filePath) ? 'test' :
                         this.isSourceFile(filePath) ? 'source' : 'unknown';
-        const output = norm(this.isTestFile(filePath) ? path.relative(this.primaryTestDir, filePath) : path.relative(this.primarySrcDir, filePath)); 
+        const output = norm(path.relative(this.displayDirFor(filePath), filePath));
         logger.println(HmrMessages.fileAdded(capitalize(fileType), output));
         
         await this.queueRebuild(
@@ -605,14 +541,25 @@ export class HmrManager extends EventEmitter {
       // ✅ CRITICAL: Remove from rebuild queue immediately to prevent build errors
       this.rebuildQueue.delete(filePath);
       this.directChanges.delete(filePath);
-      
+
+      const removedTest = this.isTestFile(filePath);
       const affectedFiles = new Set<string>();
-      const dependents = this.reverseDependencyGraph.get(filePath);
-      dependents?.forEach(d => {
-        if (fs.existsSync(d)) {
-          affectedFiles.add(d);
+      if (!removedTest) {
+        // Result-cache invalidation treats any removed non-spec file as a
+        // source removal and invalidates every cached spec.
+        for (const file of this.allFiles) {
+          if (file !== filePath && this.isTestFile(file) && fs.existsSync(file)) {
+            affectedFiles.add(file);
+          }
         }
-      });
+      } else {
+        const dependents = this.reverseDependencyGraph.get(filePath);
+        dependents?.forEach(d => {
+          if (fs.existsSync(d)) {
+            affectedFiles.add(d);
+          }
+        });
+      }
 
       this.allFiles = this.allFiles.filter(f => f !== filePath);
       this.dependencyGraph.delete(filePath);
@@ -626,7 +573,7 @@ export class HmrManager extends EventEmitter {
 
       const fileType = this.isTestFile(filePath) ? 'test' : 
                       this.isSourceFile(filePath) ? 'source' : 'unknown';
-      let output = norm(this.isTestFile(filePath) ? path.relative(this.primaryTestDir, filePath) : path.relative(this.primarySrcDir, filePath)); 
+      let output = norm(path.relative(this.displayDirFor(filePath), filePath));
       logger.println(HmrMessages.fileRemoved(capitalize(fileType), output));
 
       // Determine update strategy
@@ -639,29 +586,27 @@ export class HmrManager extends EventEmitter {
       // matched and the real '<name>.mjs.map' file was left behind forever.
       const map = output + '.map';
       if (fs.existsSync(map)) fs.rmSync(map);
-    
-      const removedTest =
-        this.isTestFile(filePath);
 
       this.emit('hmr:update', {
         type:
           removedTest
             ? 'test-remove'
             : strategy.type,
-        path:
+        paths: [
           this.fileDiscovery
             .getOutputName(filePath),
+        ],
         timestamp:
           Date.now(),
         affectedTests:
-          this.isSourceFile(filePath)
-            ? Array.from(
+          removedTest
+            ? undefined
+            : Array.from(
                 affectedFiles,
               ).filter(
                 (file) =>
                   this.isTestFile(file),
-              )
-            : undefined,
+              ),
         reason:
           removedTest
             ? 'Test file removed'
@@ -682,11 +627,11 @@ export class HmrManager extends EventEmitter {
     // ✅ FIX: Use operation queue
     this.operationQueue = this.operationQueue.then(async () => {
       dirPath = this.toCanonicalEventPath(dirPath);
-      // primaryTestDir is canonicalized (lowercased on win32) by
+      // Configured dirs are canonicalized (lowercased on win32) by
       // normalizedAbsolutePath, so classify through the same helper instead
       // of comparing raw casing.
-      const dirType = this.isWithinDirectory(this.normalizedAbsolutePath(dirPath), this.primaryTestDir) ? 'test' : 'source';
-      const output = norm(dirType === 'test' ? path.relative(this.primaryTestDir, dirPath) : path.relative(this.primarySrcDir, dirPath));
+      const dirType = this.isWithinAnyTestDir(dirPath) ? 'test' : 'source';
+      const output = norm(path.relative(dirType === 'test' ? this.containingDir(dirPath, this.testDirs) : this.containingDir(dirPath, this.srcDirs), dirPath));
       logger.println(HmrMessages.directoryAdded(capitalize(dirType), output));
       
       const defaultExtensions = this.fileFilter.extensions!.join(',');
@@ -720,12 +665,12 @@ export class HmrManager extends EventEmitter {
     this.operationQueue = this.operationQueue.then(async () => {
       dirPath = this.toCanonicalEventPath(dirPath);
 
-      // primaryTestDir is canonicalized (lowercased on win32) by
+      // Configured dirs are canonicalized (lowercased on win32) by
       // normalizedAbsolutePath, so classify through the same helper instead
       // of comparing raw casing.
       const normalizedDirPath = this.normalizedAbsolutePath(dirPath);
-      const dirType = this.isWithinDirectory(normalizedDirPath, this.primaryTestDir) ? 'test' : 'source';
-      const output = norm(dirType === 'test' ? path.relative(this.primaryTestDir, dirPath) : path.relative(this.primarySrcDir, dirPath));
+      const dirType = this.isWithinAnyTestDir(dirPath) ? 'test' : 'source';
+      const output = norm(path.relative(dirType === 'test' ? this.containingDir(dirPath, this.testDirs) : this.containingDir(dirPath, this.srcDirs), dirPath));
       logger.println(HmrMessages.directoryRemoved(capitalize(dirType), output));
 
       // Tracked paths are forward-slash normalized; path.sep on Windows is
@@ -735,6 +680,26 @@ export class HmrManager extends EventEmitter {
       );
       const removedSet = new Set(removedFiles);
       const affectedFiles = new Set<string>();
+      const removedTestArtifacts: string[] = [];
+      const removedHasSource = removedFiles.some((file) => !this.isTestFile(file));
+
+      if (removedHasSource) {
+        // Removing any source invalidates every spec, matching the result
+        // cache's removed-source rule.
+        for (const file of this.allFiles) {
+          if (!removedSet.has(file) && this.isTestFile(file) && fs.existsSync(file)) {
+            affectedFiles.add(file);
+          }
+        }
+      } else {
+        for (const file of removedFiles) {
+          this.reverseDependencyGraph.get(file)?.forEach(d => {
+            if (!removedSet.has(d) && fs.existsSync(d)) {
+              affectedFiles.add(d);
+            }
+          });
+        }
+      }
 
       // ✅ Remove all files in directory from rebuild queues to prevent build errors
       for (const file of removedFiles) {
@@ -745,19 +710,8 @@ export class HmrManager extends EventEmitter {
         fs.rmSync(compiledPath, { force: true });
         fs.rmSync(compiledPath + '.map', { force: true });
         if (this.isTestFile(file)) {
-          this.emit('hmr:update', {
-            type: 'test-remove',
-            path: artifact,
-            timestamp: Date.now(),
-          });
+          removedTestArtifacts.push(artifact);
         }
-        
-        const dependents = this.reverseDependencyGraph.get(file);
-        dependents?.forEach(d => {
-          if (fs.existsSync(d)) {
-            affectedFiles.add(d);
-          }
-        });
 
         this.dependencyGraph.delete(file);
         this.reverseDependencyGraph.delete(file);
@@ -768,18 +722,29 @@ export class HmrManager extends EventEmitter {
           if (dep.size === 0) this.reverseDependencyGraph.delete(depKey);
         }
       }
-      
+
       // Remove all files at once (more efficient)
       this.allFiles = this.allFiles.filter(f => !removedSet.has(f));
+
+      // One batched removal message for the whole directory instead of one
+      // per spec.
+      if (removedTestArtifacts.length > 0) {
+        this.emit('hmr:update', {
+          type: 'test-remove',
+          paths: removedTestArtifacts,
+          timestamp: Date.now(),
+          reason: 'Test files removed',
+        });
+      }
 
       // Determine strategy based on what was removed
       const strategy = this.determineUpdateStrategy(removedFiles, 'unlinkDir');
       this.viteConfigBuilder.removeMultipleFromInputMap(removedFiles);
-    
+
       if (strategy.type === 'full-reload' && removedFiles.length > 0) {
         this.emit('hmr:update', {
           type: strategy.type,
-          path: this.fileDiscovery.getOutputName(removedFiles[0]),
+          paths: [this.fileDiscovery.getOutputName(removedFiles[0])],
           timestamp: Date.now(),
           reason: strategy.reason,
         });
@@ -854,6 +819,11 @@ export class HmrManager extends EventEmitter {
           continue;
         }
 
+        // Refresh the graph from current files before selecting affected
+        // specs so new imports and newly added files resolve exactly as they
+        // would in a fresh cached run.
+        await this.buildDependencyGraph();
+
         const filesToRebuild = new Set<string>();
 
         for (const file of changedFiles) {
@@ -882,49 +852,20 @@ export class HmrManager extends EventEmitter {
               fs.existsSync(file),
           );
 
-        let validTestFiles =
+        const validTestFiles =
           rebuiltFiles.filter(
             (file) =>
               this.isTestFile(file) &&
               fs.existsSync(file),
           );
 
-        // A missing or incomplete graph must never make a library edit a
-        // no-op. Rebuild all known specs as a safe fallback; future edits use
-        // the precise reverse-dependency set populated above.
-        if (
-          validTestFiles.length === 0 &&
-          directChangedFiles.some((file) => this.isSourceFile(file))
-        ) {
-          validTestFiles = this.allFiles.filter(
-            (file) => this.isTestFile(file) && fs.existsSync(file),
-          );
-          const rebuilt = new Set(rebuiltFiles);
-          for (const file of validTestFiles) rebuilt.add(file);
-          rebuiltFiles = Array.from(rebuilt);
-        }
-
-        logger.preparationStep(
-          'HMR',
-          HmrMessages.rebuildSummary(
-            directChangedFiles.length,
-            rebuiltFiles.length,
-            validSourceFiles.length,
-            validTestFiles.length,
-          ),
-        );
-
-        // A source change with no dependent spec does not require a browser
-        // build. The source will be pulled transitively the next time a spec
-        // that imports it is rebuilt.
+        // No spec depends on the changed files, so there is nothing to
+        // rebuild. This matches result-cache invalidation, which also keeps
+        // all specs reusable when a changed source affects none of them.
         if (validTestFiles.length === 0) {
-          logger.warn(HmrMessages.noValidSourceOrTestFiles());
+          logger.warn(HmrMessages.noAffectedTestFiles());
           continue;
         }
-
-        await this.buildDependencyGraph(
-          rebuiltFiles,
-        );
 
         const viteConfig =
           this.viteConfigBuilder
@@ -933,7 +874,7 @@ export class HmrManager extends EventEmitter {
               this.viteCache,
             );
 
-        const build = await getViteBuild();
+        const build = this.viteBuild ?? await getViteBuild();
         const startBuildTime = Date.now();
 
         try {
@@ -984,51 +925,42 @@ export class HmrManager extends EventEmitter {
             .flatMap((changedFile) => this.getAffectedTests(changedFile)),
         ));
 
-        for (
-          const file of
-          validTestFiles
-        ) {
-          const relative =
-            this.fileDiscovery
-              .getOutputName(file);
-
-          const outputPath =
-            path.join(
-              this.config.outDir,
-              relative,
-            );
-
-          if (
+        // One batched message per rebuild pass. The browser re-imports each
+        // artifact by URL, so the compiled content itself is never sent; the
+        // per-file emit loop used to flood the WebSocket and the CLI with one
+        // forwarded message per rebuilt spec.
+        const updatedPaths = validTestFiles
+          .map((file) =>
+            this.fileDiscovery.getOutputName(file),
+          )
+          .filter((relative) =>
             fs.existsSync(
-              outputPath,
-            )
-          ) {
-            const content =
-              fs.readFileSync(
-                outputPath,
-                'utf-8',
-              );
+              path.join(
+                this.config.outDir,
+                relative,
+              ),
+            ),
+          );
 
-            this.emit(
-              'hmr:update',
-              {
-                type: strategy.type,
-                path: relative,
-                timestamp:
-                  Date.now(),
-                content,
-                affectedTests:
-                  affectedTests.length > 0
-                    ? affectedTests
-                    : undefined,
-                reason:
-                  strategy.reason,
-              },
-            );
-          }
+        if (updatedPaths.length > 0) {
+          this.emit(
+            'hmr:update',
+            {
+              type: strategy.type,
+              paths: updatedPaths,
+              timestamp:
+                Date.now(),
+              affectedTests:
+                affectedTests.length > 0
+                  ? affectedTests
+                  : undefined,
+              reason:
+                strategy.reason,
+            },
+          );
         }
 
-        logger.println(HmrMessages.viteBuildCompleted(Date.now() - startBuildTime));
+        const buildDuration = Date.now() - startBuildTime;
 
         const duration = Date.now() - startTime;
         const sourceChanges = directChangedFiles.filter(f => this.isSourceFile(f));
@@ -1044,7 +976,18 @@ export class HmrManager extends EventEmitter {
           updateType
         } as RebuildStats);
 
-        logger.println(HmrMessages.rebuildComplete(updateType, rebuiltFiles.length, duration));
+        // One panel per rebuild pass: summary, build timing, and completion
+        // are rows of the same HMR frame instead of four stacked runtime panels.
+        logger.preparationStep('HMR', [
+          HmrMessages.rebuildSummary(
+            directChangedFiles.length,
+            rebuiltFiles.length,
+            validSourceFiles.length,
+            validTestFiles.length,
+          ),
+          HmrMessages.viteBuildCompleted(buildDuration),
+          HmrMessages.rebuildComplete(updateType, rebuiltFiles.length, duration),
+        ].join('\n'));
       }
     } catch (error) {
       // queueRebuild owns the boundary diagnostic and the hmr:error emit;

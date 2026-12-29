@@ -47,7 +47,27 @@ describe('Browser WebSocket runtime', () => {
     );
 
     expect(source).toContain(
-      'self.collectRunLevelFailures(result)',
+      'self.collectRunLevelFailures(finalResult)',
+    );
+
+    expect(source).toContain(
+      'self.preRunFailures',
+    );
+
+    expect(source).toContain(
+      'self.cachedById[result.id]',
+    );
+
+    expect(source).toContain(
+      "self.ws.binaryType = 'arraybuffer'",
+    );
+
+    expect(source).toContain(
+      'Jargon.encode(prepareForJargon(msg))',
+    );
+
+    expect(source).toContain(
+      'restoreFromJargon(Jargon.decode(event.data))',
     );
   });
 
@@ -62,6 +82,29 @@ describe('Browser WebSocket runtime', () => {
     );
     expect(source).not.toContain(
       'child.children && child.children.length > 0',
+    );
+  });
+
+  it('marks the run finished only after jasmineDone reached the socket', () => {
+    const source = getBrowserWebSocketReporterScript({
+      initialSeed: 0,
+      initialRandom: false,
+    });
+
+    // send() reports delivery; an undelivered completion stays pending and is
+    // flushed by the reconnect loop instead of being lost behind the
+    // no-reconnect-after-finish guard.
+    expect(source).toContain(
+      'const delivered = self.send(',
+    );
+    expect(source).toContain(
+      'self.pendingFinish = true;',
+    );
+    expect(source).toContain(
+      'if (self.pendingFinish && self.messageQueue.length === 0)',
+    );
+    expect(source).not.toContain(
+      '});\n\n    window.jasmineFinished = true;',
     );
   });
 });

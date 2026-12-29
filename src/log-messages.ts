@@ -35,8 +35,11 @@ import { TEST_SERVER_HOST } from './local-test-server';
 // ─── browser-manager.ts ───────────────────────────────────────────────────────
 
 export const BrowserMessages = {
-  unknownBrowserFallback: (name: string) =>
-    `%warn% Unknown browser "${name}", falling back to Node.js mode`,
+  // Neutral wording on purpose: checkBrowser does not itself fall back. The
+  // caller decides — headless runs fail with "unavailable", headed runs fall
+  // back to Chrome in openBrowser (which logs that separately).
+  unknownBrowser: (name: string) =>
+    `%warn% Unknown browser "${name}"`,
 
   playwrightNotInstalled: (name: string) =>
     `%info% Playwright runtime not available. Browser "${name}" not available.`,
@@ -121,11 +124,23 @@ export const CLIMessages = {
   unknownCommand: (command: string) =>
     `%error% Unknown command: ${command}`,
 
+  duplicateInitCommand: () =>
+    `%error% The init command may be passed only once.`,
+
+  watchDisablesConfigCoverage: () =>
+    `%warn% Watch mode does not support coverage; ignoring "coverage" from the config file.`,
+
   invalidArguments: (error: unknown) =>
     `%error% Invalid command line arguments: ${error instanceof Error ? error.message : String(error)}`,
 
   watchIncompatibleFlags: (flags: string[]) =>
     `%error% The --watch flag cannot be used with: ${flags.join(', ')}`,
+
+  conflictingHeadlessFlags: () =>
+    `%error% The --headless and --headed flags cannot be combined.`,
+
+  headedNodeIncompatible: () =>
+    `%error% The --headed flag cannot be used with --browser node.`,
 
   couldNotResolveProject: (name: string) =>
     `%error% Could not resolve project "${name}". It is not a directory and not a known package name.`,
@@ -154,6 +169,7 @@ export const CLIMessages = {
     '',
     'Options:',
     '  --headless           Run tests in the default Playwright browser without UI',
+    '  --headed             Run in a visible browser window (overrides testify.json)',
     '  --browser, -b <name> Target browser (chrome|chromium|firefox|webkit|node)',
     '  --watch, -w          Launch browser mode + HMR for rapid feedback (cannot be headless)',
     '  --coverage, -c       Generate Istanbul coverage reports after the run',
@@ -242,9 +258,8 @@ export const FileDiscoveryMessages = {
     specCount: number,
     srcCount: number,
     summary: string[],
-    entries: string[],
   ) =>
-    `%warn% Browser compatibility excluded ${specCount} spec file(s) and ${srcCount} source file(s) from this browser run${summary.length > 0 ? ` (${summary.join(', ')})` : ''}.\n${entries.map((entry) => `  - ${entry}`).join('\n')}`,
+    `%warn% Browser compatibility excluded ${specCount} spec file(s) and ${srcCount} source file(s) from this browser run${summary.length > 0 ? ` (${summary.join(', ')})` : ''}.`,
 };
 
 // ─── host-adapter.ts ─────────────────────────────────────────────────────────
@@ -264,7 +279,7 @@ export const HostAdapterMessages = {
 
 export const HttpServerMessages = {
   portAcquired: (port: number) =>
-    `%checked% Port ${port} acquired.`,
+    `%checked% ${port} open`,
 
   staticFileReadFailed: (filePath: string, error: unknown) =>
     `%error% Failed to read ${filePath} while serving the test page: ${error}`,
@@ -284,9 +299,6 @@ export const HmrMessages = {
 
   sourceChangeStrategySet: (strategy: string) =>
     `%checked% Source change strategy set to: ${strategy}`,
-
-  cannotExtractDependencies: (filePath: string, message: string) =>
-    `%error% Could not extract dependencies from ${filePath}: ${message}`,
 
   watchingFiles: (count: number, mode: string, strategy: string) =>
     `%checked% HMR watching ${count} files (mode: ${mode}, strategy: ${strategy})`,
@@ -336,8 +348,8 @@ export const HmrMessages = {
   noValidFilesToRebuild: () =>
     `%warn%  No valid files to rebuild after filtering`,
 
-  noValidSourceOrTestFiles: () =>
-    `%warn%  No valid source or test files to build after filtering`,
+  noAffectedTestFiles: () =>
+    `%warn%  No specs affected by the changed files, skipping rebuild`,
 
   rebuildSummary: (changed: number, total: number, source: number, test: number) => {
     const fileCount = (count: number) => `${count} file${count === 1 ? '' : 's'}`;
@@ -392,7 +404,7 @@ export const NodeRunnerMessages = {
     `%doc% Generated Node test runner: ${path}`,
 
   startingTestRunner: () =>
-    `%rocket% Starting Node test runner...`,
+    `%rocket% starting Node test runner...`,
 
   testExecutionError: (message: string) =>
     `%error% Test execution error: ${message}`,
@@ -450,9 +462,6 @@ export const JasmineCLIMessages = {
 // ─── vite-config-builder.ts ──────────────────────────────────────────────────
 
 export const ViteConfigMessages = {
-  incrementalBuild: (count: number) =>
-    `%box% Incremental build: ${count} files`,
-
   tsconfigParseFailed: (error: unknown) =>
     `%error% tsconfig parse failed: ${error}`,
 };
@@ -468,6 +477,9 @@ export const RunnerMessages = {
 
   noTestFilesFound: (locations: string) =>
     `%warn% No matching spec files found in ${locations}. Nothing to run.`,
+
+  selectorMatchedNoTests: (selector: string) =>
+    `%error% Selector ${selector} matched no tests. Check the suite/spec name; an unmatched selector is a usage error (exit 2), not a green run.`,
 
   preprocessFailed: (error: unknown) =>
     `%error% Preprocessing failed: ${toConsoleSafe(String(error))}`,
@@ -485,7 +497,7 @@ export const RunnerMessages = {
     `%satellite% WebSocket server ready`,
 
   pressCtrlCToStop: () =>
-    `%ok% Press Ctrl+C to stop the server`,
+    `%ok% press Ctrl+C to stop the server`,
 
   browserWindowClosed: () =>
     `%refresh% Browser window closed`,
@@ -515,37 +527,43 @@ export const RunnerMessages = {
     `%info% Preserving existing test-runner.mjs (no regeneration).`,
 
   buildingFiles: (count: number) =>
-    `%box% Building ${count} files...`,
+    `%box% building ${count} ${count === 1 ? 'file' : 'files'}...`,
+
+  builtFiles: (count: number) =>
+    `%checked% built ${count} ${count === 1 ? 'file' : 'files'}`,
 
   reusingCachedBuild: (count: number) =>
-    `%box% Reusing cached build for ${count} unchanged ${count === 1 ? 'file' : 'files'}.`,
+    `%box% ${count} unchanged ${count === 1 ? 'file' : 'files'} (cached)`,
 
   reusingCachedOutput: () =>
-    `%folder% Reusing cached output files...`,
+    `%folder% reusing cached files...`,
 
   cleaningOutputDirectory: () =>
-    `%broom% Cleaning output directory...`,
+    `%broom% clearing old output...`,
 
   discoveringTestFiles: (specCount: number, sourceCount: number) =>
-    `%search% Found ${specCount} spec ${specCount === 1 ? 'file' : 'files'} and ${sourceCount} source ${sourceCount === 1 ? 'file' : 'files'}.`,
+    `%search% ${specCount} ${specCount === 1 ? 'spec' : 'specs'}, ${sourceCount} ${sourceCount === 1 ? 'source' : 'sources'}`,
 
   preparingBuildConfiguration: () =>
-    `%gear% Preparing build configuration...`,
+    `%gear% loading config...`,
 
   instrumentingModules: (count: number) =>
-    `%tool% Instrumenting ${count} compiled ${count === 1 ? 'module' : 'modules'}...`,
+    `%tool% instrumenting ${count} ${count === 1 ? 'module' : 'modules'}...`,
+
+  instrumentedModules: (count: number) =>
+    `%checked% instrumented ${count} ${count === 1 ? 'module' : 'modules'}`,
 
   generatedTestPage: () =>
-    `%page% Generated test page: index.html`,
+    `%page% index.html generated`,
 
   generatedHmrTestPage: () =>
-    `%doc% Generated HMR-enabled test page: index.html`,
+    `%doc% HMR index.html generated`,
 
   testServerRunning: (port: number) =>
-    `%rocket% Test server running at http://${TEST_SERVER_HOST}:${port}`,
+    `%rocket% http://${TEST_SERVER_HOST}:${port}`,
 
   startingBrowserTestSession: () =>
-    `%rocket% Starting browser test session...`,
+    `%rocket% launching browser...`,
 
   testsCompletedTimeout: (message: string) =>
     `%error% ${message}`,

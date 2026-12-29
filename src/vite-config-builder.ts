@@ -129,9 +129,12 @@ export class ViteConfigBuilder {
         if (!importer || source.startsWith('\0')) return null;
         const resolved = await this.resolve(source, importer, { skipSelf: true });
         if (!resolved || resolved.external) return null;
-        const cleanId = resolved.id.split('?')[0].split('#')[0];
-        if (!path.isAbsolute(cleanId)) return null;
-        const outputName = knownOutputNames.get(norm(path.resolve(cleanId)));
+        // Query/hash imports (`?raw`, `?url`, `?inline`, ...) carry asset
+        // semantics that Vite must transform itself. Externalizing them to
+        // the compiled module would drop the query and break default imports.
+        if (resolved.id.includes('?') || resolved.id.includes('#')) return null;
+        if (!path.isAbsolute(resolved.id)) return null;
+        const outputName = knownOutputNames.get(norm(path.resolve(resolved.id)));
         if (!outputName) return null;
         return { id: `./${outputName}`, external: true };
       },
@@ -252,8 +255,12 @@ export class ViteConfigBuilder {
   }
 
   private matchOutputDirectory(normalizedPath: string, directories: string[]): string | null {
+    const comparable = (value: string) =>
+      process.platform === 'win32' ? value.toLowerCase() : value;
+    const target = comparable(normalizedPath);
     for (const candidate of directories) {
-      if (normalizedPath === candidate || normalizedPath.startsWith(`${candidate}/`)) {
+      const normalizedCandidate = comparable(candidate);
+      if (target === normalizedCandidate || target.startsWith(`${normalizedCandidate}/`)) {
         return candidate;
       }
     }
@@ -516,8 +523,6 @@ export class ViteConfigBuilder {
       if (!fs.existsSync(v)) delete this.inputMap[k];
     }
 
-    logger.println(ViteConfigMessages.incrementalBuild(Object.keys(this.inputMap).length));
-
     return this.finalizeConfig(
       this.normalizeGeneratedOutput(
         this.normalizeAliasConfig(
@@ -581,8 +586,11 @@ export class ViteConfigBuilder {
 
     // Deep-merge nested objects so user settings augment rather than replace defaults
     const merge = (a: any, b: any): any => {
-      if (!b) return a;
-      if (typeof b !== 'object' || Array.isArray(b)) return b;
+      // Only `undefined` means "not provided". Explicit falsy overrides
+      // (false, 0, '', null) are deliberate user choices — `if (!b)` silently
+      // replaced e.g. `sourcemap: false` with the default `true`.
+      if (b === undefined) return a;
+      if (b === null || typeof b !== 'object' || Array.isArray(b)) return b;
       const result = { ...a };
       for (const key of Object.keys(b)) {
         result[key] = merge(a?.[key], b[key]);
@@ -711,7 +719,7 @@ export class ViteConfigBuilder {
     }
   }
 
-  private createPathAliases(): Record<string, string> {
+  createPathAliases(): Record<string, string> {
     if (this.pathAliases) {
       return this.pathAliases;
     }

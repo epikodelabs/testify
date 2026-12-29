@@ -9,6 +9,11 @@ import { getBrowserJasmineRegistrationPatchScript } from './browser-jasmine-runt
 import { getBrowserWebSocketReporterScript } from './browser-websocket-runtime';
 import { getBrowserHmrClientScript } from './browser-hmr-client';
 import { getBrowserBootstrapScript } from './browser-bootstrap-runtime';
+import {
+  getWatchPageHtml,
+  getWatchPageStatusScript,
+  getWatchPageStyles,
+} from './browser-watch-page';
 import { getJasmineBrowserAssets } from './jasmine-browser-assets';
 import { generateRandomSeed } from './execution-plan';
 
@@ -60,7 +65,10 @@ export class BrowserPageBuilder {
     private readonly config: ViteJasmineConfig,
   ) {}
 
-  buildStatic(specFiles: string[]): string {
+  buildStatic(
+    specFiles: string[],
+    cachedSpecResults: readonly unknown[] = [],
+  ): string {
     const moduleImports = [
       ...this.getPreludeModules(),
       ...specFiles.map(
@@ -72,6 +80,8 @@ export class BrowserPageBuilder {
           `import ${JSON.stringify(modulePath)};`,
       )
       .join('\n');
+    const cachedResultsJson = JSON.stringify(cachedSpecResults)
+      .replace(/</g, '\\u003c');
 
     const websocketReporter =
       getBrowserWebSocketReporterScript({
@@ -110,15 +120,15 @@ export class BrowserPageBuilder {
           (url) =>
             `<script src="${url}"></script>`,
         ),
-        `<script type="module">
+        `<script>
 ${websocketReporter}
 
-${perSpecTimeoutScript}
-
-jasmine.getEnv().configure(${staticJasmineConfiguration});
+window.__testifyCachedResults = ${cachedResultsJson};
 
 const forwarder =
   new WebSocketEventForwarder();
+
+window.__testifyForwarder = forwarder;
 
 forwarder.connect();
 
@@ -127,10 +137,63 @@ jasmine
   .addReporter(
     forwarder,
   );
+</script>`,
+        `<script type="module">
+${perSpecTimeoutScript}
+
+jasmine.getEnv().configure(${staticJasmineConfiguration});
 
 ${moduleImports}
 
 ${this.getStaticSuiteFilterScript()}
+
+(() => {
+  const forwarder = window.__testifyForwarder;
+  const cachedSpecResults = Array.isArray(window.__testifyCachedResults)
+    ? window.__testifyCachedResults
+    : [];
+  if (!forwarder || cachedSpecResults.length === 0) return;
+  const env = jasmine.getEnv();
+  const currentFilter = env.configuration?.().specFilter ?? env.specFilter;
+  const isSelected = (spec) =>
+    typeof currentFilter === 'function' ? currentFilter(spec) : true;
+  const remaining = cachedSpecResults.slice();
+  const cachedById = {};
+  const matched = [];
+  for (const spec of forwarder.getAllSpecs()) {
+    if (!isSelected(spec)) continue;
+    const fullName = typeof spec.getFullName === 'function'
+      ? spec.getFullName()
+      : spec.description;
+    // This replay scans ALL cached results globally, so match on fullName
+    // first; the description fallback cross-binds duplicate descriptions
+    // ("should create") across files. Use it only for legacy entries without
+    // a fullName, and only when unambiguous.
+    let index = remaining.findIndex((cached) =>
+      cached && cached.fullName === fullName
+    );
+    if (index === -1) {
+      const byDescription = remaining.filter((cached) =>
+        cached && !cached.fullName && cached.description === spec.description
+      );
+      if (byDescription.length === 1) index = remaining.indexOf(byDescription[0]);
+    }
+    if (index === -1) continue;
+    const [cached] = remaining.splice(index, 1);
+    cachedById[spec.id] = cached;
+    matched.push(cached);
+  }
+  if (Object.keys(cachedById).length === 0) return;
+  forwarder.setCachedResults(cachedById, matched);
+  env.configure({
+    specFilter: (spec) => {
+      if (cachedById[spec.id]) return false;
+      return isSelected(spec);
+    },
+  });
+})();
+
+window.__testifyForwarder?.sendUserAgent?.();
 </script>`,
       ],
     });
@@ -144,12 +207,15 @@ ${this.getStaticSuiteFilterScript()}
       faviconTag: this.getFaviconTag(),
       headStyles: [
         `<link rel="stylesheet" href="${this.jasmineAssets.cssUrl}">`,
+        getWatchPageStyles(),
       ],
       headScripts: [
         `<script src="${this.jasmineAssets.jasmineScriptUrl}"></script>`,
         `<script src="${this.jasmineAssets.jasmineHtmlScriptUrl}"></script>`,
       ],
+      bodyHtml: getWatchPageHtml(),
       inlineScripts: [
+        getWatchPageStatusScript(),
         this.getBrowserGlobalShimScript(),
         getBrowserJasmineRegistrationPatchScript(),
         getBrowserWebSocketReporterScript({
@@ -229,7 +295,15 @@ const visitSuites = (suite, isRoot = false) => {
 visitSuites(jasmine.getEnv().topSuite(), true);
 jasmine.getEnv().configure({
   specFilter: (spec) => selectedSpecIds.has(spec.id),
-});`;
+});
+if (selectedSpecIds.size === 0) {
+  // The suite selector matched nothing: without this signal the run reports
+  // zero tests with exit code 0 and CI stays green on a typo'd selector.
+  window.__testifyForwarder?.send?.({
+    type: 'selectorMatchedNothing',
+    timestamp: Date.now(),
+  });
+}`;
   }
 
   /**
@@ -243,7 +317,21 @@ jasmine.getEnv().configure({
     if (typeof timeout !== 'number' || !Number.isFinite(timeout) || timeout <= 0) {
       return '';
     }
-    return `jasmine.DEFAULT_TIMEOUT_INTERVAL = ${timeout};`;
+    // The HMR page boots Jasmine asynchronously (the bootstrap script polls
+    // for jasmineRequire and injects the boot scripts), so a bare assignment
+    // here ran before window.jasmine existed and died as a silent
+    // ReferenceError — --timeout never applied in watch mode. Retry until
+    // boot defines the namespace; on the static page it applies immediately.
+    return `(() => {
+  const applyPerSpecTimeout = () => {
+    if (!window.jasmine) {
+      setTimeout(applyPerSpecTimeout, 10);
+      return;
+    }
+    window.jasmine.DEFAULT_TIMEOUT_INTERVAL = ${timeout};
+  };
+  applyPerSpecTimeout();
+})();`;
   }
 
   /** Provide Node's common global alias before any bundled browser module. */

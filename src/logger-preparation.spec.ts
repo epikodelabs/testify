@@ -1,9 +1,5 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { Logger } from './logger';
 import { ANSI_FULL_REGEX } from './ansi-constants';
-import { configurePreparationLog } from './preparation-log';
 
 function panelText(panel: string): string {
   return panel.replace(ANSI_FULL_REGEX, '').split('\n')
@@ -118,7 +114,7 @@ describe('Logger preparation pipeline', () => {
       expect(card).toContain('excluded-39.ts');
       // The abandoned live frame was erased and exactly one complete card was
       // printed at the flush boundary — no stacked duplicate frames.
-      expect(card.match(/PREPARING TEST ENVIRONMENT/g) ?? []).toHaveSize(1);
+      expect(card.match(/Getting things ready/g) ?? []).toHaveSize(1);
     } finally {
       (globalThis as any).__testifySuppressLogs = previousSuppression;
       if (originalNoColor === undefined) delete process.env.NO_COLOR;
@@ -134,15 +130,13 @@ describe('Logger preparation pipeline', () => {
     }
   });
 
-  it('keeps preparation warning details in the log and prints only the headline', () => {
+  it('prints preparation warning details in the terminal', () => {
     const originalIsTTY = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
     const originalColumns = Object.getOwnPropertyDescriptor(process.stdout, 'columns');
     const originalWrite = Object.getOwnPropertyDescriptor(process.stdout, 'write');
     const previousSuppression = (globalThis as any).__testifySuppressLogs;
     const originalNoColor = process.env.NO_COLOR;
     const writes: string[] = [];
-    const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-log-'));
-    const logPath = path.join(logDir, 'testify.log');
 
     Object.defineProperty(process.stdout, 'isTTY', { value: false, configurable: true });
     Object.defineProperty(process.stdout, 'columns', { value: 200, configurable: true });
@@ -155,8 +149,6 @@ describe('Logger preparation pipeline', () => {
     process.env.NO_COLOR = '1';
 
     try {
-      configurePreparationLog(logPath);
-
       const logger = new Logger();
       logger.preparationStart('');
       logger.warn(
@@ -168,16 +160,9 @@ describe('Logger preparation pipeline', () => {
 
       const terminal = writes.join('').replace(ANSI_FULL_REGEX, '');
       expect(terminal).toContain('Browser compatibility excluded 2 spec file(s)');
-      expect(terminal).not.toContain('preparation warning written to');
-      expect(terminal).not.toContain('excluded-a.ts');
-
-      const log = fs.readFileSync(logPath, 'utf8');
-      expect(log).toContain('Browser compatibility excluded 2 spec file(s)');
-      expect(log).toContain('excluded-a.ts');
-      expect(log).toContain('excluded-b.ts');
+      expect(terminal).toContain('excluded-a.ts');
+      expect(terminal).toContain('excluded-b.ts');
     } finally {
-      configurePreparationLog(null);
-      fs.rmSync(logDir, { recursive: true, force: true });
       (globalThis as any).__testifySuppressLogs = previousSuppression;
       if (originalNoColor === undefined) delete process.env.NO_COLOR;
       else process.env.NO_COLOR = originalNoColor;
@@ -552,3 +537,80 @@ describe('Logger preparation wrapping', () => {
     });
   }
 });
+
+describe('Logger rich preparation card layout', () => {
+  it('renders a header divider, right-aligned context, skipped label, and structured compatibility warning', () => {
+    const originalIsTTY = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
+    const originalColumns = Object.getOwnPropertyDescriptor(process.stdout, 'columns');
+    const originalNoColor = process.env.NO_COLOR;
+    const originalForceColor = process.env.FORCE_COLOR;
+    const previousSuppression = (globalThis as any).__testifySuppressLogs;
+
+    Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true });
+    Object.defineProperty(process.stdout, 'columns', { value: 66, configurable: true });
+    delete process.env.NO_COLOR;
+    process.env.FORCE_COLOR = '1';
+    (globalThis as any).__testifySuppressLogs = false;
+
+    try {
+      const logger = new Logger();
+      // Enable rich rendering without taking ownership of live stdout writes.
+      (logger as any).outputEnabled = true;
+      (logger as any).preparationLines = [];
+      (logger as any).preparationItems = [];
+      (logger as any).preparationDiagnostics = [];
+
+      logger.preparationContextLabel('HEADLESS · CHROME');
+      logger.preparationPlan([
+        { label: 'DISCOVER', message: 'Discover test files' },
+        { label: 'CONFIG', message: 'Prepare build configuration' },
+        { label: 'INSTRUMENT', message: 'Instrument compiled modules' },
+        { label: 'SERVER', message: 'Start test server' },
+      ]);
+
+      logger.preparationStep('DISCOVER', 'looking for tests...');
+      logger.warn('Browser compatibility excluded 79 spec file(s) and 61 source file(s) from this browser run (35 via Node-only imports, 105 via Node-only globals).');
+      logger.preparationStep('DISCOVER', '28 specs, 32 sources', true);
+      logger.preparationComplete('CONFIG', 'all set');
+      logger.preparationSkip('INSTRUMENT', 'skipped (coverage off)');
+      logger.preparationStep('SERVER', 'http://127.0.0.1:8888', true);
+
+      const rawRendered = (logger as any).renderPreparationPanel();
+      const titleLine = rawRendered
+        .split('\n')
+        .find((line: string) => line.includes('Getting things ready')) ?? '';
+      const instrumentLine = rawRendered
+        .split('\n')
+        .find((line: string) => line.includes('skipped (coverage off)')) ?? '';
+      const rendered = rawRendered.replace(ANSI_FULL_REGEX, '');
+      const lines = rendered.split('\n');
+
+      expect(lines[1]).toContain('Getting things ready');
+      expect(lines[1]).toContain('headless · chrome');
+      expect(lines[2]).toMatch(/^├─+┤$/);
+      expect(titleLine).toContain('\x1b[90mheadless · chrome');
+      expect(titleLine).not.toContain('\x1b[2;90m');
+      expect(instrumentLine).toContain('\x1b[90m');
+      expect(instrumentLine).not.toContain('\x1b[2;90m');
+      expect(rendered).toContain('!  discover    28 specs, 32 sources');
+      expect(rendered).toContain('✓  config      all set');
+      expect(rendered).toContain('–  instrument  skipped (coverage off)');
+      expect(rendered).toContain('✓  server      http://127.0.0.1:8888');
+      expect(rendered).toContain('!  heads up    discover · browser check');
+      expect(rendered).toContain('skipped 79 specs & 61 sources');
+      expect(rendered).toContain('35 node imports · 105 node globals');
+      expect(rendered).not.toContain('file(s)');
+    } finally {
+      (globalThis as any).__testifySuppressLogs = previousSuppression;
+      if (originalIsTTY) Object.defineProperty(process.stdout, 'isTTY', originalIsTTY);
+      else delete (process.stdout as { isTTY?: boolean }).isTTY;
+      if (originalColumns) Object.defineProperty(process.stdout, 'columns', originalColumns);
+      else delete (process.stdout as { columns?: number }).columns;
+      if (originalNoColor === undefined) delete process.env.NO_COLOR;
+      else process.env.NO_COLOR = originalNoColor;
+      if (originalForceColor === undefined) delete process.env.FORCE_COLOR;
+      else process.env.FORCE_COLOR = originalForceColor;
+    }
+  });
+});
+

@@ -2,14 +2,22 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { hashBuffer, hashFile } from './file-hash';
 import { logger } from './logger';
+import { getTestifyVersion } from './testify-version';
 import type { ViteJasmineConfig } from './vite-jasmine-config';
 
 export const BUILD_CACHE_FILE_NAME = '.testify-build-cache.json';
-export const BUILD_CACHE_VERSION = 1;
+// v2 adds outputHash: without a content hash of the emitted artifact, an
+// out-of-band overwrite (a browser-mode build writing over node-mode outputs,
+// an HMR incremental build, a manual edit) was adopted as a valid cache hit
+// and then "laundered" by the re-record step, permanently poisoning the
+// manifest. Bumping the version also discards already-poisoned v1 manifests.
+export const BUILD_CACHE_VERSION = 2;
 
 export interface BuildCacheFileEntry {
   crc32: string;
   output: string | null;
+  /** CRC32 of the output file content at save time; null when output is null. */
+  outputHash: string | null;
 }
 
 export interface BuildCacheManifest {
@@ -29,7 +37,8 @@ function isValidFileEntry(entry: unknown): entry is BuildCacheFileEntry {
   const candidate = entry as Record<string, unknown>;
   return (
     typeof candidate.crc32 === 'string' &&
-    (typeof candidate.output === 'string' || candidate.output === null)
+    (typeof candidate.output === 'string' || candidate.output === null) &&
+    (typeof candidate.outputHash === 'string' || candidate.outputHash === null)
   );
 }
 
@@ -60,11 +69,12 @@ export function loadBuildCache(outDir: string): BuildCacheManifest | null {
 export function saveBuildCache(outDir: string, manifest: BuildCacheManifest): void {
   try {
     fs.mkdirSync(outDir, { recursive: true });
-    fs.writeFileSync(
-      getBuildCachePath(outDir),
-      JSON.stringify(manifest, null, 2),
-      'utf8'
-    );
+    // Atomic write: a crash or a concurrent run mid-write must never leave a
+    // truncated manifest at the final path.
+    const cachePath = getBuildCachePath(outDir);
+    const tempPath = `${cachePath}.${process.pid}.tmp`;
+    fs.writeFileSync(tempPath, JSON.stringify(manifest, null, 2), 'utf8');
+    fs.renameSync(tempPath, cachePath);
   } catch (error) {
     logger.warn(
       `Unable to write build cache: ${error instanceof Error ? error.message : String(error)}`
@@ -75,8 +85,13 @@ export function saveBuildCache(outDir: string, manifest: BuildCacheManifest): vo
 function trySerialize(value: unknown): string | null {
   try {
     return (
+      // Fingerprint functions by a hash of their source, not just their name:
+      // two different plugin implementations sharing a name must not produce
+      // the same signature.
       JSON.stringify(value, (_key, item) =>
-        typeof item === 'function' ? `[Function:${item.name || 'anonymous'}]` : item
+        typeof item === 'function'
+          ? `[Function:${item.name || 'anonymous'}:${hashBuffer(Buffer.from(Function.prototype.toString.call(item), 'utf8'))}]`
+          : item
       ) ?? 'undefined'
     );
   } catch (error) {
@@ -108,6 +123,9 @@ export function createBuildCacheSignature(config: ViteJasmineConfig): string {
 
   return hashBuffer(
     JSON.stringify({
+      // Artifacts and cached results must not survive an engine upgrade:
+      // Testify's own pipeline changes output shape and test semantics.
+      testifyVersion: getTestifyVersion(),
       browser: config.browser === 'node' ? 'node' : 'browser',
       viteBuildOptions: config.viteBuildOptions ?? null,
       viteConfig,
@@ -117,6 +135,8 @@ export function createBuildCacheSignature(config: ViteJasmineConfig): string {
       lockFingerprint: [
         fileFingerprint(path.resolve(cwd, 'package-lock.json')),
         fileFingerprint(path.resolve(cwd, 'npm-shrinkwrap.json')),
+        fileFingerprint(path.resolve(cwd, 'yarn.lock')),
+        fileFingerprint(path.resolve(cwd, 'pnpm-lock.yaml')),
       ],
     })
   );

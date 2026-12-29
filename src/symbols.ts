@@ -26,6 +26,10 @@ export const TTY_SYMBOLS: Record<string, string> = {
   ok: '👌',
   eyes: '👀',
   plug: '🔌',
+  search: '🔍',
+  gear: '⚙️',
+  tool: '🛠️',
+  page: '📃',
   // Console reporter specific
   passed: '●',
   failed: 'x',
@@ -70,6 +74,10 @@ export const ANSI_SYMBOLS: Record<string, string> = {
   ok: '[OK]',
   eyes: '[WATCH]',
   plug: '[CONN]',
+  search: '[SCAN]',
+  gear: '[CFG]',
+  tool: '[TOOL]',
+  page: '[PAGE]',
   // Console reporter specific
   passed: '+',
   failed: 'x',

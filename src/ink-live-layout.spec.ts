@@ -378,6 +378,19 @@ describe('live panel layout replay', () => {
       expect(screen.visible().join('\n')).not.toContain('PROGRESS');
     });
 
+    it('falls back to totalSpecsDefined when ordered specs are not loaded yet', () => {
+      const reporter = new ConsoleReporter({ showColors: true });
+      try {
+        reporter.userAgent(null, [], []);
+        reporter.jasmineStarted({ totalSpecsDefined: 3 });
+        const visible = screen.visible().join('\n');
+        expect(visible).toContain('PROGRESS 0/3');
+        expect(visible).not.toContain('PROGRESS 0/?');
+      } finally {
+        reporter.testsAborted();
+      }
+    });
+
     it('keeps one progress bar while Node suites scroll through the viewport', () => {
       jasmine.clock().install();
       screen.viewportRows = 8;

@@ -76,7 +76,7 @@ export class BrowserManager {
       const playwright = await this.getPlaywright();
       const resolved = this.resolveBrowserType(playwright, browserName);
       if (!resolved) {
-        logger.warn(BrowserMessages.unknownBrowserFallback(browserName));
+        logger.warn(BrowserMessages.unknownBrowser(browserName));
         return null;
       }
       await this.ensureBrowserInstalled(resolved.type, resolved.installName);

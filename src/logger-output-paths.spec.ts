@@ -24,6 +24,35 @@ describe('Logger output paths', () => {
     }
   });
 
+  it('renders a multi-line runtime status as one panel', () => {
+    const previousSuppression = (globalThis as any).__testifySuppressLogs;
+    (globalThis as any).__testifySuppressLogs = false;
+    const stdout = spyOn(process.stdout, 'write').and.returnValue(true);
+
+    try {
+      const logger = new Logger();
+      logger.preparationStart('');
+      logger.flushPreparation();
+      stdout.calls.reset();
+
+      logger.preparationStep(
+        'HMR',
+        '%box% Changed: 1 file\n%box% Vite rebuild completed\n%checked% Rebuild complete',
+      );
+
+      const output = stdout.calls
+        .allArgs()
+        .map((args) => String(args[0]))
+        .join('');
+      expect(output.match(/HMR/g)?.length ?? 0).toBe(1);
+      expect(output).toContain('Changed: 1 file');
+      expect(output).toContain('Vite rebuild completed');
+      expect(output).toContain('Rebuild complete');
+    } finally {
+      (globalThis as any).__testifySuppressLogs = previousSuppression;
+    }
+  });
+
   it('prints raw lines when output is enabled', () => {
     const previousSuppression = (globalThis as any).__testifySuppressLogs;
     (globalThis as any).__testifySuppressLogs = false;

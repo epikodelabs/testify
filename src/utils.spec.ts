@@ -1,8 +1,26 @@
 import { normalize, splitTestFileName, visibleWidth, wrapLine } from './utils';
+import { formatDurationWithUnit, parseDurationWithUnit } from './utils';
 
 describe('normalize', () => {
   it('collapses lines and whitespace into one trimmed string', () => {
     expect(normalize('  alpha   beta  ')).toBe('alpha beta');
+  });
+});
+
+describe('duration formatting', () => {
+  it('formats durations as integer minutes, seconds, and milliseconds', () => {
+    expect(formatDurationWithUnit(0)).toBe('0ms');
+    expect(formatDurationWithUnit(999)).toBe('999ms');
+    expect(formatDurationWithUnit(1500)).toBe('1s 500ms');
+    expect(formatDurationWithUnit(90000)).toBe('1m 30s');
+    expect(formatDurationWithUnit(62300)).toBe('1m 2s 300ms');
+    expect(formatDurationWithUnit(125000)).toBe('2m 5s');
+  });
+
+  it('parses integer and legacy float duration strings', () => {
+    expect(parseDurationWithUnit('1m 30s')).toBe(90000);
+    expect(parseDurationWithUnit('100ms')).toBe(100);
+    expect(parseDurationWithUnit('1.20secs')).toBe(1200);
   });
 });
 

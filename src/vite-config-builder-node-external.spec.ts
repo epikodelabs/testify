@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   ViteConfigBuilder,
 } from './vite-config-builder';
+import { norm } from './utils';
 
 describe('ViteConfigBuilder Node externals', () => {
   it('keeps package dependencies external in Node builds', () => {
@@ -113,5 +114,53 @@ describe('ViteConfigBuilder Node externals', () => {
         ?.rolldownOptions
         ?.external,
     ).toBeUndefined();
+  });
+
+  it('keeps query imports on local modules for Vite transformations', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-query-import-'));
+    const previousCwd = process.cwd();
+
+    try {
+      const codecPath = path.join(directory, 'src', 'codec.ts');
+      const specPath = path.join(directory, 'tests', 'codec.spec.ts');
+      fs.mkdirSync(path.dirname(codecPath), { recursive: true });
+      fs.mkdirSync(path.dirname(specPath), { recursive: true });
+      fs.writeFileSync(codecPath, 'export const codec = 1;\n');
+      fs.writeFileSync(specPath, 'describe("codec", () => {});\n');
+      process.chdir(directory);
+
+      const builder = new ViteConfigBuilder({
+        srcDirs: ['./src'],
+        testDirs: ['./tests'],
+        exclude: [],
+        outDir: './dist',
+        browser: 'chrome',
+        preserveOutputs: false,
+      } as any);
+      const config = builder.createViteConfig([codecPath, specPath]);
+      const plugin = (config.plugins as any[]).find(
+        (candidate) => candidate?.name === 'testify-local-output-external',
+      );
+
+      const rawResult = await plugin.resolveId.call(
+        { resolve: async () => ({ id: `${norm(codecPath)}?raw` }) },
+        './codec.ts?raw',
+        specPath,
+      );
+      expect(rawResult).toBeNull();
+
+      const moduleResult = await plugin.resolveId.call(
+        { resolve: async () => ({ id: norm(codecPath) }) },
+        './codec',
+        specPath,
+      );
+      expect(moduleResult).toEqual({
+        id: jasmine.stringMatching(/^\.\/codec__[0-9a-f]+\.mjs$/),
+        external: true,
+      });
+    } finally {
+      process.chdir(previousCwd);
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
   });
 });

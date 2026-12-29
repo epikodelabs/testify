@@ -55,6 +55,36 @@ describe('browser HMR registration boundary', () => {
     ).not.toThrow();
   });
 
+  it('reports watch page status while loading and updating specs', async () => {
+    const watchStatus = jasmine.createSpy('watchStatus');
+    const browser = {
+      __testifyWatchStatus: watchStatus,
+      loadSpecs: jasmine.createSpy('loadSpecs').and.resolveTo(),
+      jasmine: {
+        getEnv: () => ({ topSuite: () => ({ children: [] }) }),
+        getCatalog: () => ({ specs: [], suites: [] }),
+      },
+    };
+    const client = new Function('window', source + '\nreturn window.HMRClient;')(browser); // NOSONAR - test evaluates generated browser source
+
+    await client.handleMessage({
+      type: 'hmr:connected',
+      specFiles: ['a.spec.mjs'],
+    });
+    expect(watchStatus).toHaveBeenCalledWith('loading', 'Loading specs...');
+    expect(watchStatus).toHaveBeenCalledWith(
+      'ready',
+      'Watching for changes · 1 spec file loaded',
+    );
+
+    watchStatus.calls.reset();
+    await client.handleMessage({
+      type: 'hmr:update',
+      data: { type: 'test-remove', paths: ['a.spec.mjs'] },
+    });
+    expect(watchStatus).toHaveBeenCalledWith('updated', 'Removed 1 spec file');
+  });
+
   it('waits for initial spec loading before processing an update', async () => {
     let finishLoading!: () => void;
     const loading = new Promise<void>((resolve) => {

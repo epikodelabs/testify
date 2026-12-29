@@ -2,7 +2,6 @@ import * as http from 'node:http';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parse } from 'node:url';
 import { createServer } from 'node:http';
 import { extname } from 'node:path';
 import { ViteJasmineConfig } from './vite-jasmine-config';
@@ -272,13 +271,14 @@ export class HttpServerManager {
         res.writeHead(403).end('Forbidden');
         return;
       }
-      const { pathname } = parse(req.url || '/', true);
-      const requestPath = pathname === '/' || !pathname ? '/index.html' : pathname;
+      let pathname: string;
       let filePath: string;
       try {
+        pathname = new URL(req.url || '/', `http://${host}`).pathname;
+        const requestPath = pathname === '/' || !pathname ? '/index.html' : pathname;
         filePath = decodeURIComponent(requestPath);
       } catch (error) {
-        logger.warn(`Rejected malformed request path "${requestPath}": ${error instanceof Error ? error.message : String(error)}`);
+        logger.warn(`Rejected malformed request path "${req.url ?? ''}": ${error instanceof Error ? error.message : String(error)}`);
         res.writeHead(400);
         res.end('Bad request');
         return;
@@ -486,6 +486,7 @@ export class HttpServerManager {
     if (server?.listening) {
       await new Promise<void>((resolve, reject) => {
         server.close(err => (err ? reject(err) : resolve()));
+        server.closeAllConnections?.();
       });
     }
   }

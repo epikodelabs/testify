@@ -22,7 +22,7 @@ describe('Build cache', () => {
         signature: 'abcd1234',
         coverage: false,
         files: {
-          '/project/src/a.ts': { crc32: '12345678', output: 'a__12345678.mjs' },
+          '/project/src/a.ts': { crc32: '12345678', output: 'a__12345678.mjs', outputHash: '87654321' },
         },
         extraOutputs: ['vendor.mjs'],
       };
@@ -60,6 +60,21 @@ describe('Build cache', () => {
           signature: 'sig',
           coverage: false,
           files: { '/a.ts': { crc32: 42, output: null } },
+          extraOutputs: [],
+        }),
+        'utf8',
+      );
+      expect(loadBuildCache(outDir)).toBeNull();
+
+      // v1 entries without outputHash must be rejected wholesale: adopting
+      // them would re-open the out-of-band-overwrite poisoning hole.
+      fs.writeFileSync(
+        getBuildCachePath(outDir),
+        JSON.stringify({
+          version: BUILD_CACHE_VERSION,
+          signature: 'sig',
+          coverage: false,
+          files: { '/a.ts': { crc32: '42', output: 'a.mjs' } },
           extraOutputs: [],
         }),
         'utf8',
