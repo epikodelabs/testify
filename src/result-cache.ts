@@ -49,17 +49,17 @@ export function getResultCachePath(outDir: string, date = new Date()): string {
   return path.join(outDir, createResultCacheFileName(date));
 }
 
-function findResultCachePaths(outDir: string): string[] {
-  if (!fs.existsSync(outDir)) return [];
-  return fs
+function findLatestResultCachePath(outDir: string): string | null {
+  if (!fs.existsSync(outDir)) return null;
+  const candidates = fs
     .readdirSync(outDir)
     .filter((name) => isResultCacheFileName(name))
     .map((name) => {
       const filePath = path.join(outDir, name);
       return { filePath, mtimeMs: fs.statSync(filePath).mtimeMs, name };
     })
-    .sort((left, right) => right.mtimeMs - left.mtimeMs || right.name.localeCompare(left.name))
-    .map((candidate) => candidate.filePath);
+    .sort((left, right) => right.mtimeMs - left.mtimeMs || right.name.localeCompare(left.name));
+  return candidates[0]?.filePath ?? null;
 }
 
 export function isResultCacheEnabled(config: ViteJasmineConfig): boolean {
@@ -153,18 +153,19 @@ function normalizeResultCacheManifest(manifest: ResultCacheManifest): ResultCach
 }
 
 export function loadResultCache(outDir: string): ResultCacheManifest | null {
-  for (const cachePath of findResultCachePaths(outDir)) {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
-      if (!isResultCacheManifest(parsed)) continue;
-      return normalizeResultCacheManifest(parsed);
-    } catch (error) {
-      logger.warn(
-        `Ignoring unreadable result cache: ${error instanceof Error ? error.message : String(error)}`
-      );
-    }
+  const cachePath = findLatestResultCachePath(outDir);
+  if (!cachePath) return null;
+
+  try {
+    const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
+    if (!isResultCacheManifest(parsed)) return null;
+    return normalizeResultCacheManifest(parsed);
+  } catch (error) {
+    logger.warn(
+      `Ignoring unreadable result cache: ${error instanceof Error ? error.message : String(error)}`
+    );
+    return null;
   }
-  return null;
 }
 
 function isResultCacheManifest(candidate: unknown): candidate is ResultCacheManifest {
@@ -182,31 +183,16 @@ function isResultCacheManifest(candidate: unknown): candidate is ResultCacheMani
 export function saveResultCache(
   outDir: string,
   manifest: ResultCacheManifest,
-  filePath: string = getResultCachePath(outDir),
 ): void {
   try {
-    fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    let existing: Record<string, unknown> = {};
-    try {
-      if (fs.existsSync(filePath)) {
-        const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          existing = parsed;
-        }
-      }
-    } catch (error) {
-      logger.warn(
-        `Ignoring unreadable run log: ${error instanceof Error ? error.message : String(error)}`
-      );
-      existing = {};
-    }
+    fs.mkdirSync(outDir, { recursive: true });
     const normalized = normalizeResultCacheManifest(manifest);
     for (const entry of Object.values(normalized.specs)) {
       entry.specResults = entry.specResults.map(serializeResultDuration);
     }
     fs.writeFileSync(
-      filePath,
-      JSON.stringify({ ...existing, ...normalized }, null, 2),
+      getResultCachePath(outDir),
+      JSON.stringify(normalized, null, 2),
       'utf8'
     );
   } catch (error) {

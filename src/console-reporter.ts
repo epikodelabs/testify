@@ -23,7 +23,6 @@ import { getTestifyVersion } from './testify-version';
 import { renderTerminalProgressBar } from './terminal-progress-bar';
 import {
   appendPreparationData,
-  appendPreparationDetails,
   getPreparationLogDisplayPath,
   hasPreparationLogEntries,
 } from './preparation-log';
@@ -136,7 +135,6 @@ export class ConsoleReporter {
   private readonly usesDefaultPrint: boolean;
   /** Counts captured by printSummary for the final status box recap. */
   private summaryStats: { passed: number; failed: number; pending: number; totalTime: number } | null = null;
-  private specResultLogLines: string[] = [];
   private specResultRecords: Array<{
     file: string | null;
     fullName: string;
@@ -158,7 +156,16 @@ export class ConsoleReporter {
 
   /** Console shows suite progress, not per-spec results; keep the full list in the log. */
   private logSpecResults(): void {
-    appendPreparationDetails('SPEC RESULTS', this.specResultLogLines);
+    appendPreparationData(
+      'SPEC RESULTS',
+      this.specResultRecords.map((record) => ({
+        file: record.file,
+        fullName: record.fullName,
+        crc32: record.crc32,
+        duration: formatDurationWithUnit(record.duration),
+        result: record.result,
+      })),
+    );
 
     const files = new Map<string, {
       file: string;
@@ -617,7 +624,6 @@ export class ConsoleReporter {
     this.failedSuites = [];
     this.pendingSpecs = [];
     this.skippedSpecs = [];
-    this.specResultLogLines = [];
     this.specResultRecords = [];
     this.rootSuite = this.createRootSuite();
     this.suiteStack = [this.rootSuite];
@@ -764,14 +770,8 @@ export class ConsoleReporter {
         break;
     }
 
-    const duration =
-      typeof result.duration === 'number' && !Number.isNaN(result.duration)
-        ? ` (${this.formatDuration(result.duration)})`
-        : '';
     const resolvedFile = result.file ?? spec?.file ?? null;
-    const file = resolvedFile ? ` [${resolvedFile}]` : '';
     const fullName = result.fullName ?? spec?.fullName ?? result.description ?? result.id;
-    this.specResultLogLines.push(`[${status}] ${fullName}${duration}${file}`);
     this.specResultRecords.push({
       file: resolvedFile,
       fullName,
@@ -1528,12 +1528,12 @@ export class ConsoleReporter {
         reasonCounts.set(reason, (reasonCounts.get(reason) ?? 0) + 1);
       }
 
-      appendPreparationDetails(
+      appendPreparationData(
         'SKIPPED SPECS',
-        this.pendingSpecs.flatMap((spec, index) => [
-          `${index + 1}. ${spec.fullName}`,
-          `   ${this.pendingReasonText(spec).replace(/\r\n?|\n/g, '\n   ')}`,
-        ]),
+        this.pendingSpecs.map((spec) => ({
+          fullName: spec.fullName,
+          reason: this.pendingReasonText(spec),
+        })),
       );
 
       const sortedReasons = [...reasonCounts.entries()].sort(

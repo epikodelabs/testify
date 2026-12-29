@@ -36,7 +36,6 @@ import {
 import {
   RESULT_CACHE_VERSION,
   createResultCacheSignature,
-  getResultCachePath,
   isResultCacheEnabled,
   isResultCacheFileName,
   loadResultCache,
@@ -49,8 +48,9 @@ import { buildDependencyGraph, computeSpecDependencies } from './dependency-grap
 import type { ExecutionResult } from './execution-result';
 import {
   appendLogText,
-  appendPreparationDetails,
+  appendPreparationData,
   configurePreparationLog,
+  createPreparationLogFileName,
   getPreparationLogFilePath,
 } from './preparation-log';
 
@@ -73,7 +73,6 @@ export class ViteJasmineRunner extends EventEmitter {
   private instrumenter: IstanbulInstrumenter;
   private resultCacheState: {
     outDir: string;
-    filePath: string;
     configSignature: string;
     specs: Record<string, { crc32: string; dependencies: Record<string, string> }>;
   } | null = null;
@@ -147,7 +146,9 @@ export class ViteJasmineRunner extends EventEmitter {
   }
 
   private beginPreparation(): void {
-    configurePreparationLog(getResultCachePath(this.config.outDir));
+    configurePreparationLog(
+      path.resolve(this.config.outDir, createPreparationLogFileName()),
+    );
     logger.preparationStart(
       this.config.headless ? RunnerMessages.startingHeadless() : RunnerMessages.startingServer(),
     );
@@ -239,15 +240,11 @@ export class ViteJasmineRunner extends EventEmitter {
       }
     }
 
-    saveResultCache(
-      state.outDir,
-      {
-        version: RESULT_CACHE_VERSION,
-        configSignature: state.configSignature,
-        specs,
-      },
-      state.filePath,
-    );
+    saveResultCache(state.outDir, {
+      version: RESULT_CACHE_VERSION,
+      configSignature: state.configSignature,
+      specs,
+    });
   }
 
   private async prepareBrowser(): Promise<void> {
@@ -440,19 +437,17 @@ export class ViteJasmineRunner extends EventEmitter {
       // the run log for diagnostics.
       const displayPath = (file: string) =>
         norm(path.relative(process.cwd(), file)) || file;
-      const displayHashedPath = (file: string) => {
-        const relativePath = displayPath(file);
-        return fs.existsSync(file)
-          ? `${hashFile(file)}  ${relativePath}`
-          : relativePath;
-      };
-      appendPreparationDetails(
+      const describeFile = (file: string) => ({
+        file: displayPath(file),
+        crc32: fs.existsSync(file) ? hashFile(file) : null,
+      });
+      appendPreparationData(
         'DISCOVERED SPEC FILES',
-        [...specFiles].sort((a, b) => a.localeCompare(b)).map(displayHashedPath),
+        [...specFiles].sort((a, b) => a.localeCompare(b)).map(describeFile),
       );
-      appendPreparationDetails(
+      appendPreparationData(
         'DISCOVERED SOURCE FILES',
-        [...srcFiles].sort((a, b) => a.localeCompare(b)).map(displayHashedPath),
+        [...srcFiles].sort((a, b) => a.localeCompare(b)).map(describeFile),
       );
 
       const entryFiles = [...srcFiles, ...specFiles];
@@ -517,20 +512,27 @@ export class ViteJasmineRunner extends EventEmitter {
 
       if (cacheUsable) {
         const changedSet = new Set(changedFiles);
-        appendPreparationDetails(
+        appendPreparationData(
           'BUILD CACHE',
           entryFiles.map((file) => {
             const abs = norm(path.resolve(file));
-            return `${fileCrcs.get(abs)}  ${changedSet.has(file) ? 'compile' : 'cached'}  ${displayPath(file)}`;
+            return {
+              file: displayPath(file),
+              crc32: fileCrcs.get(abs),
+              status: changedSet.has(file) ? 'compile' : 'cached',
+            };
           }),
         );
       }
-      const cacheSummary = cacheHit
-        ? `Reusing cached build for ${unchangedFiles.length} unchanged files.`
-        : partialBuild
-          ? `Building ${changedFiles.length} changed files; reusing ${unchangedFiles.length} cached files.`
-          : `Building ${entryFiles.length} files (${this.config.noCache ? 'cache disabled by --no-cache' : cacheUsable ? 'cache invalidated' : 'no build cache'}).`;
-      appendPreparationDetails('BUILD CACHE SUMMARY', [cacheSummary]);
+      appendPreparationData('BUILD CACHE SUMMARY', {
+        cacheUsable,
+        cacheHit,
+        partialBuild,
+        changedFiles: changedFiles.length,
+        unchangedFiles: unchangedFiles.length,
+        totalFiles: entryFiles.length,
+        noCache: !!this.config.noCache,
+      });
 
       const specSourceByArtifact: Record<string, string> = {};
       for (const file of specFiles) {
@@ -550,7 +552,12 @@ export class ViteJasmineRunner extends EventEmitter {
         );
         const reusable: ResultCacheReplayInput = {};
         const specEntries: Record<string, { crc32: string; dependencies: Record<string, string> }> = {};
-        const resultLines: string[] = [];
+        const resultCacheRecords: Array<{
+          file: string;
+          crc32: string;
+          status: 'cached' | 'run';
+          dependencyCount: number;
+        }> = [];
         let reusedCount = 0;
         const sortedSpecs = [...specFiles].sort((a, b) => a.localeCompare(b));
         for (const file of sortedSpecs) {
@@ -580,22 +587,23 @@ export class ViteJasmineRunner extends EventEmitter {
             reusable[rel] = { specResults: reusableEntry.specResults };
             reusedCount++;
           }
-          resultLines.push(`${crc32}  ${reusableEntry ? 'cached' : 'run'}  ${rel}  deps=${deps.length}`);
+          resultCacheRecords.push({
+            file: rel,
+            crc32,
+            status: reusableEntry ? 'cached' : 'run',
+            dependencyCount: deps.length,
+          });
         }
-        const resultSummary = this.config.noCache
-          ? 'Cache disabled by --no-cache; running all spec files.'
-          : !manifest
-            ? 'No cached results available.'
-            : !manifestMatches
-              ? 'Configuration changed; rerunning all spec files.'
-              : reusedCount > 0
-                ? `Reusing cached results for ${reusedCount} of ${sortedSpecs.length} unchanged spec files.`
-                : 'Spec or related source files changed; rerunning all spec files.';
-        appendPreparationDetails('RESULT CACHE', resultLines);
-        appendPreparationDetails('RESULT CACHE SUMMARY', [resultSummary]);
+        appendPreparationData('RESULT CACHE', resultCacheRecords);
+        appendPreparationData('RESULT CACHE SUMMARY', {
+          noCache: !!this.config.noCache,
+          hasManifest: manifest !== null,
+          manifestMatches,
+          reusedSpecs: reusedCount,
+          totalSpecs: sortedSpecs.length,
+        });
         this.resultCacheState = {
           outDir,
-          filePath: getPreparationLogFilePath() ?? getResultCachePath(outDir),
           configSignature: resultConfigSignature,
           specs: specEntries,
         };

@@ -8,11 +8,12 @@ describe('normalize', () => {
 });
 
 describe('duration formatting', () => {
-  it('formats durations as integer hour-free units', () => {
+  it('formats durations as integer minutes, seconds, and milliseconds', () => {
     expect(formatDurationWithUnit(0)).toBe('0ms');
     expect(formatDurationWithUnit(999)).toBe('999ms');
-    expect(formatDurationWithUnit(1500)).toBe('1s');
+    expect(formatDurationWithUnit(1500)).toBe('1s 500ms');
     expect(formatDurationWithUnit(90000)).toBe('1m 30s');
+    expect(formatDurationWithUnit(62300)).toBe('1m 2s 300ms');
     expect(formatDurationWithUnit(125000)).toBe('2m 5s');
   });
 

@@ -291,19 +291,20 @@ export function parseDurationWithUnit(value: string): number | undefined {
   return Math.round(negative ? -total : total);
 }
 
-/** Format a millisecond duration as integer units ("100ms", "1s", "1m 30s"). */
+/** Format a millisecond duration as integer minutes, seconds, and milliseconds ("1m 2s 300ms"). */
 export function formatDurationWithUnit(ms: number): string {
   if (!Number.isFinite(ms)) return '0ms';
   const total = Math.round(ms);
   if (total === 0) return '0ms';
   const sign = total < 0 ? '-' : '';
-  const magnitude = Math.abs(total);
-  if (magnitude < 1000) return `${sign}${magnitude}ms`;
-  const totalSeconds = Math.floor(magnitude / 1000);
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
+  let remaining = Math.abs(total);
+  const minutes = Math.floor(remaining / 60000);
+  remaining %= 60000;
+  const seconds = Math.floor(remaining / 1000);
+  const milliseconds = remaining % 1000;
   const parts: string[] = [];
   if (minutes > 0) parts.push(`${minutes}m`);
   if (seconds > 0) parts.push(`${seconds}s`);
+  if (milliseconds > 0) parts.push(`${milliseconds}ms`);
   return `${sign}${parts.join(' ')}`;
 }

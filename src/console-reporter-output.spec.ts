@@ -163,10 +163,14 @@ describe('ConsoleReporter output sink', () => {
       expect(output).toContain('Log:');
       expect(output).not.toContain('suite first pending');
 
-      const log = fs.readFileSync(logPath, 'utf8');
-      expect(log).toContain('suite first pending');
-      expect(log).toContain('suite second pending');
-      expect(log).toContain('Waiting for fixture data');
+      const log = JSON.parse(fs.readFileSync(logPath, 'utf8'));
+      const skippedEntry = log.entries.find(
+        (candidate: { title: string }) => candidate.title === 'SKIPPED SPECS',
+      );
+      expect(skippedEntry?.data).toEqual([
+        { fullName: 'suite first pending', reason: 'Waiting for fixture data' },
+        { fullName: 'suite second pending', reason: 'Waiting for fixture data' },
+      ]);
     } finally {
       configurePreparationLog(null);
       fs.rmSync(logDir, { recursive: true, force: true });
@@ -255,9 +259,19 @@ describe('ConsoleReporter output sink', () => {
       reporter.jasmineDone({ overallStatus: 'passed', totalTime: 10 });
 
       expect(messages.join('')).toContain('Log:');
-      const log = fs.readFileSync(logPath, 'utf8');
-      expect(log).toContain('SPEC RESULTS');
-      expect(log).toContain('[passed] suite passes (12ms)');
+      const log = JSON.parse(fs.readFileSync(logPath, 'utf8'));
+      const resultsEntry = log.entries.find(
+        (candidate: { title: string }) => candidate.title === 'SPEC RESULTS',
+      );
+      expect(resultsEntry?.data).toEqual([
+        {
+          file: null,
+          fullName: 'suite passes',
+          crc32: null,
+          duration: '12ms',
+          result: 'passed',
+        },
+      ]);
     } finally {
       configurePreparationLog(null);
       fs.rmSync(logDir, { recursive: true, force: true });
