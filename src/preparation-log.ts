@@ -21,15 +21,6 @@ let logStartedAt: string | null = null;
 let logEntries: PreparationLogEntry[] = [];
 let hasEntries = false;
 
-export function createPreparationLogFileName(date = new Date()): string {
-  const pad = (value: number, length = 2) => String(value).padStart(length, '0');
-  const stamp = [
-    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
-    `${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())}-${pad(date.getMilliseconds(), 3)}`,
-  ].join('_');
-  return `testify-${stamp}.json`;
-}
-
 function serializeLog(entries: readonly PreparationLogEntry[]): string {
   const document: PreparationLogDocument = {
     version: LOG_VERSION,

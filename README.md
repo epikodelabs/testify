@@ -299,7 +299,7 @@ npx testify *> testify-output.log
 
 Set `NO_COLOR=1` to disable ANSI styling in the output.
 
-Testify also saves detailed diagnostics that don't appear in the console, including discovered files, per-spec results, suppressed console output, warnings, and skipped-spec details. These are written to a timestamped JSON file (`testify-*.json`) in `outDir`.
+Testify also saves detailed diagnostics that don't appear in the console, including discovered files, per-spec results, suppressed console output, warnings, and skipped-spec details. These are written to the run's timestamped `.testify-result-cache-*.json` file in `outDir`.
 
 ## CI Example
 

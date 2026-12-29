@@ -1583,11 +1583,9 @@ export class ConsoleReporter {
   /** Slower than this and the duration gets flagged instead of just stated. */
   private static readonly SLOW_SPEC_MS = 500;
 
-  /** Formats a millisecond duration compactly for inline use ("620ms", "1.20s"). */
+  /** Formats a millisecond duration compactly for inline use ("620ms", "1s 200ms"). */
   private formatDuration(ms: number): string {
-    return ms >= 1000
-      ? `${(ms / 1000).toFixed(2)}s`
-      : `${Math.round(ms)}ms`;
+    return formatDurationWithUnit(ms);
   }
 
   /**
@@ -1648,7 +1646,7 @@ export class ConsoleReporter {
 
     return [
       ...(counts.length > 0 ? [this.colored('white', counts.join(` ${this.separator} `))] : []),
-      this.colored('gray', `finished in ${stats.totalTime.toFixed(3)}s`),
+      this.colored('gray', `finished in ${formatDurationWithUnit(stats.totalTime * 1000)}`),
     ];
   }
 
@@ -1761,7 +1759,7 @@ export class ConsoleReporter {
     const totalSpecs = this.specById.size;
     const globalErrorCount = this.globalFailures.length;
     const executed = passed + failed + pending;
-    const duration = `${totalTime.toFixed(3)}s`;
+    const duration = formatDurationWithUnit(totalTime * 1000);
     // The final status line prints right after this and reuses the counts.
     this.summaryStats = { passed, failed, pending, totalTime };
 

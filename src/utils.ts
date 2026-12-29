@@ -259,18 +259,51 @@ export function wrapLine(
   return segments;
 }
 
-/** Format a millisecond duration with ms/secs/mins, singular for exactly 1. */
+/** Parse a formatted duration ("1m 30s 100ms", legacy "1.20secs") back to milliseconds. */
+export function parseDurationWithUnit(value: string): number | undefined {
+  const text = value.trim();
+  if (!text) return undefined;
+  const negative = text.startsWith('-');
+  const body = negative ? text.slice(1) : text;
+  const pattern = /(\d+(?:\.\d+)?)(ms|secs|sec|mins|min|s|m)/g;
+  let total = 0;
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(body)) !== null) {
+    if (body.slice(cursor, match.index).trim() !== '') return undefined;
+    const amount = Number(match[1]);
+    switch (match[2]) {
+      case 'ms':
+        total += amount;
+        break;
+      case 's':
+      case 'sec':
+      case 'secs':
+        total += amount * 1000;
+        break;
+      default:
+        total += amount * 60000;
+        break;
+    }
+    cursor = pattern.lastIndex;
+  }
+  if (cursor === 0 || body.slice(cursor).trim() !== '') return undefined;
+  return Math.round(negative ? -total : total);
+}
+
+/** Format a millisecond duration as integer units ("100ms", "1s", "1m 30s"). */
 export function formatDurationWithUnit(ms: number): string {
   if (!Number.isFinite(ms)) return '0ms';
-  const magnitude = Math.abs(ms);
-  if (magnitude < 1000) {
-    const value = Math.round(ms);
-    return `${value}ms`;
-  }
-  if (magnitude < 60000) {
-    const value = Number((ms / 1000).toFixed(2));
-    return value === 1 ? '1sec' : `${(ms / 1000).toFixed(2)}secs`;
-  }
-  const value = Number((ms / 60000).toFixed(2));
-  return value === 1 ? '1min' : `${(ms / 60000).toFixed(2)}mins`;
+  const total = Math.round(ms);
+  if (total === 0) return '0ms';
+  const sign = total < 0 ? '-' : '';
+  const magnitude = Math.abs(total);
+  if (magnitude < 1000) return `${sign}${magnitude}ms`;
+  const totalSeconds = Math.floor(magnitude / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  const parts: string[] = [];
+  if (minutes > 0) parts.push(`${minutes}m`);
+  if (seconds > 0) parts.push(`${seconds}s`);
+  return `${sign}${parts.join(' ')}`;
 }

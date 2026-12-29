@@ -521,7 +521,7 @@ describe('ConsoleReporter output sink', () => {
 
     expect(rendered)
       .toContain(
-        'finished in 2.000s',
+        'finished in 2s',
       );
   });
 

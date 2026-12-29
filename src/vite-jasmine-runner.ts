@@ -36,6 +36,7 @@ import {
 import {
   RESULT_CACHE_VERSION,
   createResultCacheSignature,
+  getResultCachePath,
   isResultCacheEnabled,
   isResultCacheFileName,
   loadResultCache,
@@ -50,7 +51,6 @@ import {
   appendLogText,
   appendPreparationDetails,
   configurePreparationLog,
-  createPreparationLogFileName,
   getPreparationLogFilePath,
 } from './preparation-log';
 
@@ -73,6 +73,7 @@ export class ViteJasmineRunner extends EventEmitter {
   private instrumenter: IstanbulInstrumenter;
   private resultCacheState: {
     outDir: string;
+    filePath: string;
     configSignature: string;
     specs: Record<string, { crc32: string; dependencies: Record<string, string> }>;
   } | null = null;
@@ -146,9 +147,7 @@ export class ViteJasmineRunner extends EventEmitter {
   }
 
   private beginPreparation(): void {
-    configurePreparationLog(
-      path.resolve(this.config.outDir, createPreparationLogFileName()),
-    );
+    configurePreparationLog(getResultCachePath(this.config.outDir));
     logger.preparationStart(
       this.config.headless ? RunnerMessages.startingHeadless() : RunnerMessages.startingServer(),
     );
@@ -240,11 +239,15 @@ export class ViteJasmineRunner extends EventEmitter {
       }
     }
 
-    saveResultCache(state.outDir, {
-      version: RESULT_CACHE_VERSION,
-      configSignature: state.configSignature,
-      specs,
-    });
+    saveResultCache(
+      state.outDir,
+      {
+        version: RESULT_CACHE_VERSION,
+        configSignature: state.configSignature,
+        specs,
+      },
+      state.filePath,
+    );
   }
 
   private async prepareBrowser(): Promise<void> {
@@ -592,6 +595,7 @@ export class ViteJasmineRunner extends EventEmitter {
         appendPreparationDetails('RESULT CACHE SUMMARY', [resultSummary]);
         this.resultCacheState = {
           outDir,
+          filePath: getPreparationLogFilePath() ?? getResultCachePath(outDir),
           configSignature: resultConfigSignature,
           specs: specEntries,
         };

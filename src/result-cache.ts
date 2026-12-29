@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createBuildCacheSignature } from './build-cache';
 import { hashBuffer } from './file-hash';
 import { logger } from './logger';
-import { norm } from './utils';
+import { formatDurationWithUnit, norm, parseDurationWithUnit } from './utils';
 import type { ExecutionSpecResult } from './execution-result';
 import type { ViteJasmineConfig } from './vite-jasmine-config';
 
@@ -49,17 +49,17 @@ export function getResultCachePath(outDir: string, date = new Date()): string {
   return path.join(outDir, createResultCacheFileName(date));
 }
 
-function findLatestResultCachePath(outDir: string): string | null {
-  if (!fs.existsSync(outDir)) return null;
-  const candidates = fs
+function findResultCachePaths(outDir: string): string[] {
+  if (!fs.existsSync(outDir)) return [];
+  return fs
     .readdirSync(outDir)
     .filter((name) => isResultCacheFileName(name))
     .map((name) => {
       const filePath = path.join(outDir, name);
       return { filePath, mtimeMs: fs.statSync(filePath).mtimeMs, name };
     })
-    .sort((left, right) => right.mtimeMs - left.mtimeMs || right.name.localeCompare(left.name));
-  return candidates[0]?.filePath ?? null;
+    .sort((left, right) => right.mtimeMs - left.mtimeMs || right.name.localeCompare(left.name))
+    .map((candidate) => candidate.filePath);
 }
 
 export function isResultCacheEnabled(config: ViteJasmineConfig): boolean {
@@ -114,7 +114,21 @@ function normalizeResultFilenames(result: ExecutionSpecResult): ExecutionSpecRes
   if (typeof normalized.filename === 'string') {
     normalized.filename = norm(normalized.filename);
   }
+  const duration = (normalized as { duration?: unknown }).duration;
+  if (typeof duration === 'string') {
+    const parsed = parseDurationWithUnit(duration);
+    if (parsed !== undefined) normalized.duration = parsed;
+  }
   return normalized;
+}
+
+function serializeResultDuration(result: ExecutionSpecResult): ExecutionSpecResult {
+  const duration = (result as { duration?: unknown }).duration;
+  if (typeof duration !== 'number' || !Number.isFinite(duration)) return result;
+  return {
+    ...result,
+    duration: formatDurationWithUnit(duration),
+  } as unknown as ExecutionSpecResult;
 }
 
 function normalizeResultCacheManifest(manifest: ResultCacheManifest): ResultCacheManifest {
@@ -139,37 +153,60 @@ function normalizeResultCacheManifest(manifest: ResultCacheManifest): ResultCach
 }
 
 export function loadResultCache(outDir: string): ResultCacheManifest | null {
-  const cachePath = findLatestResultCachePath(outDir);
-  if (!cachePath) return null;
-
-  try {
-    const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
-    if (!parsed || typeof parsed !== 'object') return null;
-    if (parsed.version !== RESULT_CACHE_VERSION) return null;
-    if (typeof parsed.configSignature !== 'string') return null;
-    if (!parsed.specs || typeof parsed.specs !== 'object') return null;
-    for (const entry of Object.values(parsed.specs)) {
-      if (!isValidEntry(entry)) return null;
+  for (const cachePath of findResultCachePaths(outDir)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
+      if (!isResultCacheManifest(parsed)) continue;
+      return normalizeResultCacheManifest(parsed);
+    } catch (error) {
+      logger.warn(
+        `Ignoring unreadable result cache: ${error instanceof Error ? error.message : String(error)}`
+      );
     }
-    return normalizeResultCacheManifest(parsed as ResultCacheManifest);
-  } catch (error) {
-    logger.warn(
-      `Ignoring unreadable result cache: ${error instanceof Error ? error.message : String(error)}`
-    );
-    return null;
   }
+  return null;
+}
+
+function isResultCacheManifest(candidate: unknown): candidate is ResultCacheManifest {
+  if (!candidate || typeof candidate !== 'object') return false;
+  const manifest = candidate as Record<string, unknown>;
+  return (
+    manifest.version === RESULT_CACHE_VERSION &&
+    typeof manifest.configSignature === 'string' &&
+    !!manifest.specs &&
+    typeof manifest.specs === 'object' &&
+    Object.values(manifest.specs as Record<string, unknown>).every(isValidEntry)
+  );
 }
 
 export function saveResultCache(
   outDir: string,
   manifest: ResultCacheManifest,
+  filePath: string = getResultCachePath(outDir),
 ): void {
   try {
-    fs.mkdirSync(outDir, { recursive: true });
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    let existing: Record<string, unknown> = {};
+    try {
+      if (fs.existsSync(filePath)) {
+        const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          existing = parsed;
+        }
+      }
+    } catch (error) {
+      logger.warn(
+        `Ignoring unreadable run log: ${error instanceof Error ? error.message : String(error)}`
+      );
+      existing = {};
+    }
     const normalized = normalizeResultCacheManifest(manifest);
+    for (const entry of Object.values(normalized.specs)) {
+      entry.specResults = entry.specResults.map(serializeResultDuration);
+    }
     fs.writeFileSync(
-      getResultCachePath(outDir),
-      JSON.stringify(normalized, null, 2),
+      filePath,
+      JSON.stringify({ ...existing, ...normalized }, null, 2),
       'utf8'
     );
   } catch (error) {
