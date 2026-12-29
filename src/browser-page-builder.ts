@@ -110,15 +110,13 @@ export class BrowserPageBuilder {
           (url) =>
             `<script src="${url}"></script>`,
         ),
-        `<script type="module">
+        `<script>
 ${websocketReporter}
-
-${perSpecTimeoutScript}
-
-jasmine.getEnv().configure(${staticJasmineConfiguration});
 
 const forwarder =
   new WebSocketEventForwarder();
+
+window.__testifyForwarder = forwarder;
 
 forwarder.connect();
 
@@ -127,10 +125,17 @@ jasmine
   .addReporter(
     forwarder,
   );
+</script>`,
+        `<script type="module">
+${perSpecTimeoutScript}
+
+jasmine.getEnv().configure(${staticJasmineConfiguration});
 
 ${moduleImports}
 
 ${this.getStaticSuiteFilterScript()}
+
+window.__testifyForwarder?.sendUserAgent?.();
 </script>`,
       ],
     });

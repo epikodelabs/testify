@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   createResultCacheFileName,
+  getActiveResultCachePath,
   isResultCacheFileName,
   loadResultCache,
   saveResultCache,
@@ -18,6 +19,29 @@ describe('Result cache', () => {
     expect(isResultCacheFileName(name)).toBeTrue();
     expect(isResultCacheFileName('.testify-result-cache.json')).toBeTrue();
     expect(isResultCacheFileName('testify-2026-12-28_09-05-07-042.json')).toBeFalse();
+  });
+
+  it('reuses the latest existing result cache path for new runs', () => {
+    const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-result-cache-'));
+    try {
+      const older = path.join(outDir, '.testify-result-cache-2026-12-29_08-22-41-001.json');
+      const latest = path.join(outDir, '.testify-result-cache-2026-12-29_08-25-21-316.json');
+      fs.writeFileSync(older, '{}');
+      fs.writeFileSync(latest, '{}');
+      fs.utimesSync(older, new Date('2026-12-29T06:22:41Z'), new Date('2026-12-29T06:22:41Z'));
+      fs.utimesSync(latest, new Date('2026-12-29T06:25:21Z'), new Date('2026-12-29T06:25:21Z'));
+
+      expect(getActiveResultCachePath(outDir)).toBe(latest);
+
+      const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-result-cache-empty-'));
+      try {
+        expect(isResultCacheFileName(path.basename(getActiveResultCachePath(emptyDir)))).toBeTrue();
+      } finally {
+        fs.rmSync(emptyDir, { recursive: true, force: true });
+      }
+    } finally {
+      fs.rmSync(outDir, { recursive: true, force: true });
+    }
   });
 
   it('normalizes filenames and keys when saving and loading', () => {

@@ -49,6 +49,10 @@ describe('Browser WebSocket runtime', () => {
     expect(source).toContain(
       'self.collectRunLevelFailures(result)',
     );
+
+    expect(source).toContain(
+      'self.preRunFailures',
+    );
   });
 
   it('distinguishes empty suites from specs when building the catalog', () => {

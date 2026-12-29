@@ -486,6 +486,7 @@ export class HttpServerManager {
     if (server?.listening) {
       await new Promise<void>((resolve, reject) => {
         server.close(err => (err ? reject(err) : resolve()));
+        server.closeAllConnections?.();
       });
     }
   }

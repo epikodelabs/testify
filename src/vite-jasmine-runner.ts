@@ -36,9 +36,9 @@ import {
 import {
   RESULT_CACHE_VERSION,
   createResultCacheSignature,
-  getResultCachePath,
+  getActiveResultCachePath,
+  getLatestResultCachePath,
   isResultCacheEnabled,
-  isResultCacheFileName,
   loadResultCache,
   sameSourceHashes,
   saveResultCache,
@@ -144,7 +144,7 @@ export class ViteJasmineRunner extends EventEmitter {
 
   private beginPreparation(): void {
     this.resultCachePath = isResultCacheEnabled(this.config)
-      ? getResultCachePath(this.config.outDir)
+      ? getActiveResultCachePath(this.config.outDir)
       : null;
     setResultCacheDisplayPath(this.resultCachePath);
     logger.preparationStart(
@@ -175,6 +175,11 @@ export class ViteJasmineRunner extends EventEmitter {
       preservedEntries.add(path.basename(cacheFilePath));
     }
 
+    const latestResultCache = getLatestResultCachePath(outDir);
+    if (latestResultCache && path.dirname(latestResultCache) === outDir) {
+      preservedEntries.add(path.basename(latestResultCache));
+    }
+
     if (preservedEntries.size === 0) {
       fs.rmSync(outDir, { recursive: true, force: true });
       return;
@@ -183,8 +188,7 @@ export class ViteJasmineRunner extends EventEmitter {
     for (const entry of fs.readdirSync(outDir)) {
       if (
         preservedEntries.has(entry) ||
-        preserveOutputs.has(entry) ||
-        isResultCacheFileName(entry)) {
+        preserveOutputs.has(entry)) {
         continue;
       }
 
@@ -541,7 +545,7 @@ export class ViteJasmineRunner extends EventEmitter {
             reusedCount++;
           }
         }
-        const resultCacheFilePath = this.resultCachePath ?? getResultCachePath(outDir);
+        const resultCacheFilePath = this.resultCachePath ?? getActiveResultCachePath(outDir);
         this.resultCachePath = resultCacheFilePath;
         setResultCacheDisplayPath(resultCacheFilePath);
         this.resultCacheState = {

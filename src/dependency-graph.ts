@@ -96,9 +96,23 @@ function parseImports(filePath: string): ParsedImports {
       }
     },
     CallExpression(node: any) {
+      const callee = node.callee;
       if (
-        node.callee?.type === 'Identifier' &&
-        node.callee.name === 'require' &&
+        callee?.type === 'MemberExpression' &&
+        callee.object?.type === 'MetaProperty' &&
+        callee.object.meta?.name === 'import' &&
+        callee.object.property?.name === 'meta' &&
+        callee.property?.type === 'Identifier' &&
+        (callee.property.name === 'glob' || callee.property.name === 'globEager')
+      ) {
+        // Glob matches are expanded by Vite after parsing; we cannot see the
+        // matched modules here, so depend conservatively on every input file.
+        hasUnresolvedDynamicImport = true;
+        return;
+      }
+      if (
+        callee?.type === 'Identifier' &&
+        callee.name === 'require' &&
         node.arguments?.length === 1
       ) {
         addStatic(node.arguments[0], true);
@@ -110,11 +124,13 @@ function parseImports(filePath: string): ParsedImports {
   return { specifiers, hasUnresolvedDynamicImport };
 }
 
-function resolveLocalSpecifier(importerPath: string, specifier: string): string | null {
+function resolveLocalSpecifier(importerPath: string, rawSpecifier: string): string | null {
+  const specifier = rawSpecifier.split('?')[0].split('#')[0];
   if (
-    !specifier.startsWith('.') &&
-    !specifier.startsWith('/') &&
-    !path.isAbsolute(specifier)
+    !specifier ||
+    (!specifier.startsWith('.') &&
+      !specifier.startsWith('/') &&
+      !path.isAbsolute(specifier))
   ) {
     return null;
   }

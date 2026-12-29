@@ -64,5 +64,10 @@ describe('BrowserPageBuilder static reporter bridge', () => {
     expect(html).toContain(
       'import "./forms.spec.mjs";',
     );
+
+    // The forwarder must connect before the deferred module script evaluates
+    // spec imports, so a top-level import failure still reports completion.
+    expect(html.indexOf('new WebSocketEventForwarder()'))
+      .toBeLessThan(html.indexOf('<script type="module">'));
   });
 });

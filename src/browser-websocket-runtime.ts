@@ -20,6 +20,8 @@ function WebSocketEventForwarder() {
   this.currentSpecId = null;
   this.pendingSpecFailures = new Map();
   this.globalFailures = [];
+  this.preRunFailures = [];
+  this.hasStarted = false;
   this.attributedFailureSignatures = new Set();
   this.errorHooksInstalled = false;
 
@@ -132,6 +134,18 @@ function WebSocketEventForwarder() {
       return;
     }
 
+    if (!self.hasStarted) {
+      if (
+        !self.preRunFailures.some(
+          (entry) =>
+            self.failureSignature(entry) === signature,
+        )
+      ) {
+        self.preRunFailures.push(failure);
+      }
+      return;
+    }
+
     if (
       self.globalFailures.some(
         (entry) =>
@@ -228,12 +242,39 @@ function WebSocketEventForwarder() {
             : []
         ),
         ...self.globalFailures,
+        ...self.preRunFailures,
       ],
       self.attributedFailureSignatures,
     );
   };
 
   this.installErrorHooks();
+
+  this.sendUserAgent = function () {
+    self.send({
+      type: 'userAgent',
+      data: {
+        userAgent: navigator.userAgent,
+        appName: navigator.appName,
+        appVersion: navigator.appVersion,
+        platform: navigator.platform,
+        vendor: navigator.vendor,
+        language: navigator.language,
+        languages: navigator.languages,
+        orderedSuites: self.getOrderedSuites(${seed}, ${random}).map(suite => ({
+          id: suite.id,
+          description: suite.description,
+          fullName: suite.getFullName ? suite.getFullName() : suite.description
+        })),
+        orderedSpecs: self.getOrderedSpecs(${seed}, ${random}).map(spec => ({
+          id: spec.id,
+          description: spec.description,
+          fullName: spec.getFullName ? spec.getFullName() : spec.description
+        }))
+      },
+      timestamp: Date.now()
+    });
+  };
 
   this.connect = function () {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -244,30 +285,6 @@ function WebSocketEventForwarder() {
     self.ws.onopen = () => {
       self.connected = true;
       console.log('WebSocket connected to', wsUrl);
-
-      self.send({
-        type: 'userAgent',
-        data: {
-          userAgent: navigator.userAgent,
-          appName: navigator.appName,
-          appVersion: navigator.appVersion,
-          platform: navigator.platform,
-          vendor: navigator.vendor,
-          language: navigator.language,
-          languages: navigator.languages,
-          orderedSuites: self.getOrderedSuites(${seed}, ${random}).map(suite => ({
-            id: suite.id,
-            description: suite.description,
-            fullName: suite.getFullName ? suite.getFullName() : suite.description
-          })),
-          orderedSpecs: self.getOrderedSpecs(${seed}, ${random}).map(spec => ({
-            id: spec.id,
-            description: spec.description,
-            fullName: spec.getFullName ? spec.getFullName() : spec.description
-          }))
-        },
-        timestamp: Date.now()
-      });
 
       while (self.messageQueue.length > 0) {
         const msg = self.messageQueue.shift();
@@ -390,6 +407,7 @@ function WebSocketEventForwarder() {
 
   // Jasmine reporter hooks
   this.jasmineStarted = function (config) {
+    self.hasStarted = true;
     self.currentSpecId = null;
     self.pendingSpecFailures.clear();
     self.globalFailures = [];

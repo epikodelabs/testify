@@ -129,9 +129,12 @@ export class ViteConfigBuilder {
         if (!importer || source.startsWith('\0')) return null;
         const resolved = await this.resolve(source, importer, { skipSelf: true });
         if (!resolved || resolved.external) return null;
-        const cleanId = resolved.id.split('?')[0].split('#')[0];
-        if (!path.isAbsolute(cleanId)) return null;
-        const outputName = knownOutputNames.get(norm(path.resolve(cleanId)));
+        // Query/hash imports (`?raw`, `?url`, `?inline`, ...) carry asset
+        // semantics that Vite must transform itself. Externalizing them to
+        // the compiled module would drop the query and break default imports.
+        if (resolved.id.includes('?') || resolved.id.includes('#')) return null;
+        if (!path.isAbsolute(resolved.id)) return null;
+        const outputName = knownOutputNames.get(norm(path.resolve(resolved.id)));
         if (!outputName) return null;
         return { id: `./${outputName}`, external: true };
       },
@@ -252,8 +255,12 @@ export class ViteConfigBuilder {
   }
 
   private matchOutputDirectory(normalizedPath: string, directories: string[]): string | null {
+    const comparable = (value: string) =>
+      process.platform === 'win32' ? value.toLowerCase() : value;
+    const target = comparable(normalizedPath);
     for (const candidate of directories) {
-      if (normalizedPath === candidate || normalizedPath.startsWith(`${candidate}/`)) {
+      const normalizedCandidate = comparable(candidate);
+      if (target === normalizedCandidate || target.startsWith(`${normalizedCandidate}/`)) {
         return candidate;
       }
     }

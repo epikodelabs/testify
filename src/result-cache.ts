@@ -60,7 +60,7 @@ export function getResultCachePath(outDir: string, date = new Date()): string {
   return path.join(outDir, createResultCacheFileName(date));
 }
 
-function findLatestResultCachePath(outDir: string): string | null {
+export function getLatestResultCachePath(outDir: string): string | null {
   if (!fs.existsSync(outDir)) return null;
   const candidates = fs
     .readdirSync(outDir)
@@ -71,6 +71,10 @@ function findLatestResultCachePath(outDir: string): string | null {
     })
     .sort((left, right) => right.mtimeMs - left.mtimeMs || right.name.localeCompare(left.name));
   return candidates[0]?.filePath ?? null;
+}
+
+export function getActiveResultCachePath(outDir: string): string {
+  return getLatestResultCachePath(outDir) ?? getResultCachePath(outDir);
 }
 
 export function isResultCacheEnabled(config: ViteJasmineConfig): boolean {
@@ -164,7 +168,7 @@ function normalizeResultCacheManifest(manifest: ResultCacheManifest): ResultCach
 }
 
 export function loadResultCache(outDir: string): ResultCacheManifest | null {
-  const cachePath = findLatestResultCachePath(outDir);
+  const cachePath = getLatestResultCachePath(outDir);
   if (!cachePath) return null;
 
   try {

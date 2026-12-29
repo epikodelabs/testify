@@ -505,7 +505,7 @@ export class ConsoleReporter {
 
   /** Facts shown under the "Test Runner Started" title: scope, order, start time. */
   private runHeaderLines(config: any): string[] {
-    const specCount = this.orderedSpecs?.length ?? config?.totalSpecsDefined ?? 0;
+    const specCount = this.orderedSpecs?.length || config?.totalSpecsDefined || 0;
     const suiteCount = Math.max(0, this.suiteById.size - 1);
     const order = config?.order?.random ? 'random order' : 'sequential order';
     const seed = config?.order?.random && config?.order?.seed !== void 0
@@ -1219,7 +1219,7 @@ export class ConsoleReporter {
   }
 
   private writeResultProgress(prefix = ''): void {
-    const total = this.orderedSpecs?.length ?? this.config?.totalSpecsDefined ?? 0;
+    const total = this.orderedSpecs?.length || this.config?.totalSpecsDefined || 0;
     const percent = Math.round(this.specCount / Math.max(total, this.specCount, 1) * 100);
     const passed = Math.max(0, this.executableSpecCount - this.failureCount - this.pendingSpecs.length);
     const label = `${this.colored(['bold', 'white'], 'PROGRESS')} ${this.specCount}/${total || '?'}`;
