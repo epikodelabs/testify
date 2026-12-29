@@ -503,34 +503,6 @@ export class ViteJasmineRunner extends EventEmitter {
         if (hasRemovedFile) {
           changedFiles = [...entryFiles];
           unchangedFiles = [];
-        } else {
-          const reverseGraph = new Map<string, string[]>();
-          for (const [file, dependencies] of getDependencyGraph()) {
-            for (const dependency of dependencies) {
-              const dependents = reverseGraph.get(dependency) ?? [];
-              dependents.push(file);
-              reverseGraph.set(dependency, dependents);
-            }
-          }
-          const invalidated = new Set(
-            changedFiles.map((file) => norm(path.resolve(file))),
-          );
-          const queue = [...invalidated];
-          while (queue.length > 0) {
-            const current = queue.shift()!;
-            for (const dependent of reverseGraph.get(current) ?? []) {
-              if (!invalidated.has(dependent)) {
-                invalidated.add(dependent);
-                queue.push(dependent);
-              }
-            }
-          }
-          changedFiles = entryFiles.filter((file) =>
-            invalidated.has(norm(path.resolve(file))),
-          );
-          unchangedFiles = entryFiles.filter((file) =>
-            !invalidated.has(norm(path.resolve(file))),
-          );
         }
       }
 
