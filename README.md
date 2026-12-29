@@ -1,4 +1,6 @@
-# Testify
+<h1 align="center">
+  <img src="assets/favicon.ico" alt="Testify logo" width="48" height="48" valign="middle"> Testify
+</h1>
 
 **Write tests. Get feedback. Ship with confidence.**
 
