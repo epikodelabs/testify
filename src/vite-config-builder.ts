@@ -718,7 +718,7 @@ export class ViteConfigBuilder {
     }
   }
 
-  private createPathAliases(): Record<string, string> {
+  createPathAliases(): Record<string, string> {
     if (this.pathAliases) {
       return this.pathAliases;
     }

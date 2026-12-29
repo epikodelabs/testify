@@ -124,21 +124,7 @@ function parseImports(filePath: string): ParsedImports {
   return { specifiers, hasUnresolvedDynamicImport };
 }
 
-function resolveLocalSpecifier(importerPath: string, rawSpecifier: string): string | null {
-  const specifier = rawSpecifier.split('?')[0].split('#')[0];
-  if (
-    !specifier ||
-    (!specifier.startsWith('.') &&
-      !specifier.startsWith('/') &&
-      !path.isAbsolute(specifier))
-  ) {
-    return null;
-  }
-
-  const basePath = specifier.startsWith('/') || path.isAbsolute(specifier)
-    ? path.resolve(specifier)
-    : path.resolve(path.dirname(importerPath), specifier);
-
+function resolveFileCandidate(basePath: string): string | null {
   for (const extension of RESOLVE_EXTENSIONS) {
     const candidate = basePath + extension;
     if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
@@ -156,12 +142,54 @@ function resolveLocalSpecifier(importerPath: string, rawSpecifier: string): stri
   return null;
 }
 
+function resolveLocalSpecifier(
+  importerPath: string,
+  rawSpecifier: string,
+  aliases: Record<string, string> = {},
+): string | null {
+  const specifier = rawSpecifier.split('?')[0].split('#')[0];
+  if (!specifier) return null;
+
+  if (
+    specifier.startsWith('.') ||
+    specifier.startsWith('/') ||
+    path.isAbsolute(specifier)
+  ) {
+    const basePath = specifier.startsWith('/') || path.isAbsolute(specifier)
+      ? path.resolve(specifier)
+      : path.resolve(path.dirname(importerPath), specifier);
+    return resolveFileCandidate(basePath);
+  }
+
+  const matchingAliases = Object.entries(aliases)
+    .sort(([left], [right]) => right.length - left.length);
+  for (const [alias, target] of matchingAliases) {
+    const normalizedAlias = alias.replace(/\/\*$/, '');
+    if (
+      specifier !== normalizedAlias &&
+      !specifier.startsWith(`${normalizedAlias}/`)
+    ) {
+      continue;
+    }
+    const remainder = specifier.slice(normalizedAlias.length).replace(/^\//, '');
+    const resolvedTarget = target.replace(/\/\*$/, '');
+    const basePath = path.resolve(resolvedTarget, remainder);
+    const resolved = resolveFileCandidate(basePath);
+    if (resolved) return resolved;
+  }
+
+  return null;
+}
+
 /**
  * Build direct local dependency edges for every discovered file (and any local
  * file reached through those imports). An unresolved dynamic import makes the
  * file conservative: it depends on every discovered file.
  */
-export function buildDependencyGraph(files: string[]): Map<string, Set<string>> {
+export function buildDependencyGraph(
+  files: string[],
+  aliases: Record<string, string> = {},
+): Map<string, Set<string>> {
   const parsed = new Map<string, ParsedImports>();
   const getImports = (file: string): ParsedImports => {
     let info = parsed.get(file);
@@ -184,7 +212,7 @@ export function buildDependencyGraph(files: string[]): Map<string, Set<string>> 
     const info = getImports(file);
     const direct = new Set<string>();
     for (const specifier of info.specifiers) {
-      const resolved = resolveLocalSpecifier(file, specifier);
+      const resolved = resolveLocalSpecifier(file, specifier, aliases);
       if (!resolved || resolved === file) continue;
       if (!fs.existsSync(resolved)) continue;
       direct.add(resolved);
@@ -213,7 +241,11 @@ export function computeSpecDependencies(
   specFiles: string[],
   allFiles: string[],
   graph: Map<string, Set<string>> = buildDependencyGraph(allFiles),
+  aliases: Record<string, string> = {},
 ): Map<string, Set<string>> {
+  if (aliases && Object.keys(aliases).length > 0 && graph.size === 0) {
+    graph = buildDependencyGraph(allFiles, aliases);
+  }
   const result = new Map<string, Set<string>>();
 
   for (const specFile of specFiles) {
@@ -234,4 +266,56 @@ export function computeSpecDependencies(
   }
 
   return result;
+}
+
+/**
+ * Collect every spec affected by changed source files: the changed source
+ * subtree (the files themselves plus their transitive imports) and all files
+ * that transitively depend on any file in that subtree.
+ */
+export function computeAffectedSpecs(
+  changedSourceFiles: readonly string[],
+  specFiles: readonly string[],
+  allFiles: readonly string[],
+  graph: Map<string, Set<string>> = buildDependencyGraph([...allFiles]),
+): Set<string> {
+  const normalizedSpecs = new Set(
+    specFiles.map((file) => norm(path.resolve(file))),
+  );
+  const subtree = new Set<string>();
+  const subtreeQueue = changedSourceFiles
+    .map((file) => norm(path.resolve(file)))
+    .filter((file) => !normalizedSpecs.has(file));
+  while (subtreeQueue.length > 0) {
+    const current = subtreeQueue.shift()!;
+    if (subtree.has(current)) continue;
+    subtree.add(current);
+    for (const dependency of graph.get(current) ?? []) {
+      if (!subtree.has(dependency)) subtreeQueue.push(dependency);
+    }
+  }
+
+  const reverseGraph = new Map<string, Set<string>>();
+  for (const [file, dependencies] of graph) {
+    for (const dependency of dependencies) {
+      if (!reverseGraph.has(dependency)) reverseGraph.set(dependency, new Set());
+      reverseGraph.get(dependency)!.add(file);
+    }
+  }
+
+  const affected = new Set(subtree);
+  const queue = [...subtree];
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    for (const dependent of reverseGraph.get(current) ?? []) {
+      if (!affected.has(dependent)) {
+        affected.add(dependent);
+        queue.push(dependent);
+      }
+    }
+  }
+
+  return new Set(
+    [...normalizedSpecs].filter((spec) => affected.has(spec)),
+  );
 }

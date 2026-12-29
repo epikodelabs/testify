@@ -46,7 +46,11 @@ import {
   type ResultCacheEntry,
   type ResultCacheReplayInput,
 } from './result-cache';
-import { buildDependencyGraph, computeSpecDependencies } from './dependency-graph';
+import {
+  buildDependencyGraph,
+  computeAffectedSpecs,
+  computeSpecDependencies,
+} from './dependency-graph';
 import type { ExecutionResult } from './execution-result';
 
 const { build: viteBuild } = await import('vite');
@@ -476,7 +480,10 @@ export class ViteJasmineRunner extends EventEmitter {
 
       let dependencyGraph: Map<string, Set<string>> | null = null;
       const getDependencyGraph = () => {
-        dependencyGraph ??= buildDependencyGraph(entryFiles);
+        dependencyGraph ??= buildDependencyGraph(
+          entryFiles,
+          this.viteConfigBuilder.createPathAliases(),
+        );
         return dependencyGraph;
       };
 
@@ -517,6 +524,24 @@ export class ViteJasmineRunner extends EventEmitter {
         const specEntries: Record<string, { crc32: string; dependencies: Record<string, string> }> = {};
         let reusedCount = 0;
         const sortedSpecs = [...specFiles].sort((a, b) => a.localeCompare(b));
+        const specAbsSet = new Set(sortedSpecs.map((file) => norm(path.resolve(file))));
+        const entryAbsSet = new Set(entryFiles.map((file) => norm(path.resolve(file))));
+        const removedSources = cachedManifest
+          ? Object.keys(cachedManifest.files).filter((file) =>
+              !entryAbsSet.has(file) &&
+              !/\.(?:spec|test)\.[^/\\]+$/i.test(path.basename(file)))
+          : [];
+        const changedSourceFiles = changedFiles
+          .map((file) => norm(path.resolve(file)))
+          .filter((file) => !specAbsSet.has(file));
+        const affectedSpecs = removedSources.length > 0
+          ? new Set(specAbsSet)
+          : computeAffectedSpecs(
+              changedSourceFiles,
+              sortedSpecs,
+              entryFiles,
+              getDependencyGraph(),
+            );
         for (const file of sortedSpecs) {
           const rel = displayPath(file);
           const abs = norm(path.resolve(file));
@@ -534,6 +559,7 @@ export class ViteJasmineRunner extends EventEmitter {
           specEntries[rel] = { crc32, dependencies: depHashes };
           const entry = manifestMatches ? manifest!.specs[rel] : undefined;
           const reusableEntry =
+            !affectedSpecs.has(abs) &&
             entry &&
             entry.crc32 === crc32 &&
             Array.isArray(entry.specResults) &&
