@@ -21,6 +21,18 @@ describe('duration formatting', () => {
     expect(parseDurationWithUnit('1m 30s')).toBe(90000);
     expect(parseDurationWithUnit('100ms')).toBe(100);
     expect(parseDurationWithUnit('1.20secs')).toBe(1200);
+    expect(parseDurationWithUnit('1m30s')).toBe(90000);
+    expect(parseDurationWithUnit('-250ms')).toBe(-250);
+  });
+
+  it('rejects malformed duration strings', () => {
+    expect(parseDurationWithUnit('')).toBeUndefined();
+    expect(parseDurationWithUnit('-')).toBeUndefined();
+    expect(parseDurationWithUnit('100')).toBeUndefined();
+    expect(parseDurationWithUnit('.5s')).toBeUndefined();
+    expect(parseDurationWithUnit('1.s')).toBeUndefined();
+    expect(parseDurationWithUnit('1x')).toBeUndefined();
+    expect(parseDurationWithUnit('1m trailing')).toBeUndefined();
   });
 });
 

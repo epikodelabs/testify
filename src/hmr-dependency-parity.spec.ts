@@ -64,10 +64,15 @@ describe('HMR and cache dependency parity', () => {
     await (manager as any).buildDependencyGraph();
   }
 
+  function sortStrings(values: string[]): string[] {
+    return [...values].sort((left, right) => left.localeCompare(right));
+  }
+
   function hmrAffectedSpecs(manager: HmrManager, source: string): string[] {
-    return [...(manager as any).getFilesToRebuild(source)]
-      .filter((file: string) => (manager as any).isTestFile(file))
-      .sort();
+    return sortStrings(
+      [...(manager as any).getFilesToRebuild(source)]
+        .filter((file: string) => (manager as any).isTestFile(file)),
+    );
   }
 
   it('matches computeAffectedSpecs for the changed source subtree and dependents', async () => {
@@ -95,15 +100,15 @@ describe('HMR and cache dependency parity', () => {
     await seedGraph(manager, allFiles);
 
     const hmrAffected = hmrAffectedSpecs(manager, changed);
-    const cacheAffected = [...computeAffectedSpecs(
+    const cacheAffected = sortStrings([...computeAffectedSpecs(
       [changed],
       specFiles,
       allFiles,
       buildDependencyGraph(allFiles),
-    )].sort();
+    )]);
 
     expect(hmrAffected).toEqual(cacheAffected);
-    expect(hmrAffected).toEqual([dependencySpec, directSpec, transitiveSpec].sort());
+    expect(hmrAffected).toEqual(sortStrings([dependencySpec, directSpec, transitiveSpec]));
     expect(hmrAffected).not.toContain(unaffectedSpec);
   });
 
@@ -176,9 +181,9 @@ describe('HMR and cache dependency parity', () => {
 
     await (manager as any).handleFileRemove(shared);
 
-    expect(queueRebuild.calls.allArgs().map((args) => args[0]).sort()).toEqual([specA, specB].sort());
+    expect(sortStrings(queueRebuild.calls.allArgs().map((args) => args[0] as string))).toEqual(sortStrings([specA, specB]));
     const update = updates.find((candidate) => candidate.affectedTests !== undefined);
-    expect(update?.affectedTests.slice().sort()).toEqual([specA, specB].sort());
+    expect(sortStrings(update?.affectedTests ?? [])).toEqual(sortStrings([specA, specB]));
   });
 
   it('skips rebuilding every spec when a changed source affects none of them', async () => {

@@ -56,7 +56,7 @@ function parseImports(filePath: string): ParsedImports {
     return { specifiers, hasUnresolvedDynamicImport: true };
   }
 
-  const hash = createHash('sha1').update(source).digest('hex');
+  const hash = createHash('sha256').update(source).digest('hex');
   const cached = parsedImportsCache.get(filePath);
   if (cached?.hash === hash) return cached.parsed;
 

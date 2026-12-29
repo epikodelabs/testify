@@ -265,29 +265,44 @@ export function parseDurationWithUnit(value: string): number | undefined {
   if (!text) return undefined;
   const negative = text.startsWith('-');
   const body = negative ? text.slice(1) : text;
-  const pattern = /(\d+(?:\.\d+)?)(ms|secs|sec|mins|min|s|m)/g;
+  const unitMultipliers: Record<string, number> = {
+    ms: 1,
+    s: 1000,
+    sec: 1000,
+    secs: 1000,
+    m: 60000,
+    min: 60000,
+    mins: 60000,
+  };
   let total = 0;
-  let cursor = 0;
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(body)) !== null) {
-    if (body.slice(cursor, match.index).trim() !== '') return undefined;
-    const amount = Number(match[1]);
-    switch (match[2]) {
-      case 'ms':
-        total += amount;
-        break;
-      case 's':
-      case 'sec':
-      case 'secs':
-        total += amount * 1000;
-        break;
-      default:
-        total += amount * 60000;
-        break;
+  let index = 0;
+  let sawToken = false;
+  const isDigit = (char: string) => char >= '0' && char <= '9';
+
+  while (index < body.length) {
+    while (index < body.length && /\s/.test(body[index])) index++;
+    if (index >= body.length) break;
+
+    const numberStart = index;
+    while (index < body.length && isDigit(body[index])) index++;
+    if (index === numberStart) return undefined;
+    if (index < body.length && body[index] === '.') {
+      index++;
+      const fractionStart = index;
+      while (index < body.length && isDigit(body[index])) index++;
+      if (index === fractionStart) return undefined;
     }
-    cursor = pattern.lastIndex;
+    const amount = Number(body.slice(numberStart, index));
+
+    const unitStart = index;
+    while (index < body.length && body[index] >= 'a' && body[index] <= 'z') index++;
+    const multiplier = unitMultipliers[body.slice(unitStart, index)];
+    if (multiplier === undefined) return undefined;
+    total += amount * multiplier;
+    sawToken = true;
   }
-  if (cursor === 0 || body.slice(cursor).trim() !== '') return undefined;
+
+  if (!sawToken) return undefined;
   return Math.round(negative ? -total : total);
 }
 
