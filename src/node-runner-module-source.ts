@@ -125,6 +125,7 @@ export async function run(reporter, selector, resultCache) {
   const cachedState = {
     cachedById: {},
     cachedResults: [],
+    activeSpecIds: null,
   };
   const effectiveReporter =
     createCachedResultReporter(
@@ -206,8 +207,14 @@ ${imports}
       () => catalog,
       {
         execute: async (plan) => {
+          cachedState.activeSpecIds = new Set(plan.specIds);
+          const cachedResults = cachedState.cachedResults.filter(
+            (cached) => cachedState.activeSpecIds.has(cached.id),
+          );
           const cachedIds = new Set(
-            Object.keys(cachedState.cachedById),
+            Object.keys(cachedState.cachedById).filter(
+              (id) => cachedState.activeSpecIds.has(id),
+            ),
           );
           const livePlan =
             cachedIds.size === 0
@@ -224,14 +231,14 @@ ${imports}
               livePlan,
             );
           const combinedSpecResults =
-            cachedState.cachedResults.length === 0
+            cachedResults.length === 0
               ? liveResult.specResults
               : [
                   ...liveResult.specResults,
-                  ...cachedState.cachedResults,
+                  ...cachedResults,
                 ];
           const result =
-            cachedState.cachedResults.length === 0
+            cachedResults.length === 0
               ? liveResult
               : summarizeExecutionResults(
                   combinedSpecResults,

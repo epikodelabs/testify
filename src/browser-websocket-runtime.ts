@@ -21,6 +21,8 @@ function WebSocketEventForwarder() {
   this.pendingSpecFailures = new Map();
   this.globalFailures = [];
   this.preRunFailures = [];
+  this.cachedById = {};
+  this.cachedResults = [];
   this.hasStarted = false;
   this.attributedFailureSignatures = new Set();
   this.errorHooksInstalled = false;
@@ -406,6 +408,11 @@ function WebSocketEventForwarder() {
   };
 
   // Jasmine reporter hooks
+  this.setCachedResults = function (cachedById, cachedResults) {
+    self.cachedById = cachedById || {};
+    self.cachedResults = cachedResults || [];
+  };
+
   this.jasmineStarted = function (config) {
     self.hasStarted = true;
     self.currentSpecId = null;
@@ -445,14 +452,27 @@ function WebSocketEventForwarder() {
   this.specDone = function (result) {
     const mergedResult =
       self.mergePendingSpecFailures(result);
+    const cached = result
+      ? self.cachedById[result.id]
+      : undefined;
 
     if (self.currentSpecId === result.id) {
       self.currentSpecId = null;
     }
 
+    const reportResult = cached
+      ? {
+          ...cached,
+          id: result.id,
+          description: result.description ?? cached.description,
+          fullName: result.fullName ?? cached.fullName,
+          filename: result.filename ?? cached.filename,
+        }
+      : mergedResult;
+
     self.send({
       type: 'specDone',
-      ...mergedResult,
+      ...reportResult,
       timestamp: Date.now()
     });
   };
@@ -475,12 +495,18 @@ function WebSocketEventForwarder() {
   this.jasmineDone = function (result) {
     self.currentSpecId = null;
 
+    const hasCachedFailure = self.cachedResults.some((cached) =>
+      cached && (cached.status === 'failed' || cached.overallStatus === 'failed')
+    );
+    const finalResult = hasCachedFailure && result
+      ? { ...result, overallStatus: 'failed' }
+      : result;
     const coverage = globalThis.__coverage__;
     self.send({
       type: 'jasmineDone',
-      ...result,
+      ...finalResult,
       failedExpectations:
-        self.collectRunLevelFailures(result),
+        self.collectRunLevelFailures(finalResult),
       coverage: coverage ? JSON.stringify(coverage) : null,
       timestamp: Date.now()
     });

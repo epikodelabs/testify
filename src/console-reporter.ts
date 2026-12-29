@@ -128,6 +128,17 @@ export class ConsoleReporter {
   private readonly usesDefaultPrint: boolean;
   /** Counts captured by printSummary for the final status box recap. */
   private summaryStats: { passed: number; failed: number; pending: number; totalTime: number } | null = null;
+  private rawSpecDoneResults: any[] = [];
+
+  consumeSpecDoneResults(): any[] {
+    const results = this.rawSpecDoneResults;
+    this.rawSpecDoneResults = [];
+    return results;
+  }
+
+  hasGlobalFailures(): boolean {
+    return this.globalFailures.length > 0 || this.failedSuites.length > 0;
+  }
 
   /** Keep output readable in a terminal while preserving ASCII-only --ansi output. */
   private get separator(): string {
@@ -483,6 +494,7 @@ export class ConsoleReporter {
     this.failedSuites = [];
     this.pendingSpecs = [];
     this.skippedSpecs = [];
+    this.rawSpecDoneResults = [];
     this.rootSuite = this.createRootSuite();
     this.suiteStack = [this.rootSuite];
     this.currentSuite = null;
@@ -607,6 +619,7 @@ export class ConsoleReporter {
       // tracked from the catalog so failure grouping has something to key on.
       if (!result.file && spec.file) result.file = spec.file;
     }
+    this.rawSpecDoneResults.push({ ...result });
 
     switch (status) {
       case 'passed':

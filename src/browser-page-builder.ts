@@ -60,7 +60,10 @@ export class BrowserPageBuilder {
     private readonly config: ViteJasmineConfig,
   ) {}
 
-  buildStatic(specFiles: string[]): string {
+  buildStatic(
+    specFiles: string[],
+    cachedSpecResults: readonly unknown[] = [],
+  ): string {
     const moduleImports = [
       ...this.getPreludeModules(),
       ...specFiles.map(
@@ -72,6 +75,8 @@ export class BrowserPageBuilder {
           `import ${JSON.stringify(modulePath)};`,
       )
       .join('\n');
+    const cachedResultsJson = JSON.stringify(cachedSpecResults)
+      .replace(/</g, '\\u003c');
 
     const websocketReporter =
       getBrowserWebSocketReporterScript({
@@ -113,6 +118,8 @@ export class BrowserPageBuilder {
         `<script>
 ${websocketReporter}
 
+window.__testifyCachedResults = ${cachedResultsJson};
+
 const forwarder =
   new WebSocketEventForwarder();
 
@@ -134,6 +141,42 @@ jasmine.getEnv().configure(${staticJasmineConfiguration});
 ${moduleImports}
 
 ${this.getStaticSuiteFilterScript()}
+
+(() => {
+  const forwarder = window.__testifyForwarder;
+  const cachedSpecResults = Array.isArray(window.__testifyCachedResults)
+    ? window.__testifyCachedResults
+    : [];
+  if (!forwarder || cachedSpecResults.length === 0) return;
+  const env = jasmine.getEnv();
+  const currentFilter = env.configuration?.().specFilter ?? env.specFilter;
+  const isSelected = (spec) =>
+    typeof currentFilter === 'function' ? currentFilter(spec) : true;
+  const remaining = cachedSpecResults.slice();
+  const cachedById = {};
+  const matched = [];
+  for (const spec of forwarder.getAllSpecs()) {
+    if (!isSelected(spec)) continue;
+    const fullName = typeof spec.getFullName === 'function'
+      ? spec.getFullName()
+      : spec.description;
+    const index = remaining.findIndex((cached) =>
+      cached && (cached.fullName === fullName || cached.description === spec.description)
+    );
+    if (index === -1) continue;
+    const [cached] = remaining.splice(index, 1);
+    cachedById[spec.id] = cached;
+    matched.push(cached);
+  }
+  if (Object.keys(cachedById).length === 0) return;
+  forwarder.setCachedResults(cachedById, matched);
+  env.configure({
+    specFilter: (spec) => {
+      if (cachedById[spec.id]) return false;
+      return isSelected(spec);
+    },
+  });
+})();
 
 window.__testifyForwarder?.sendUserAgent?.();
 </script>`,

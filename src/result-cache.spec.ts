@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   createResultCacheFileName,
   getActiveResultCachePath,
+  isResultCacheEnabled,
   isResultCacheFileName,
   loadResultCache,
   saveResultCache,
@@ -42,6 +43,19 @@ describe('Result cache', () => {
     } finally {
       fs.rmSync(outDir, { recursive: true, force: true });
     }
+  });
+
+  it('enables result caching across runtimes and spec selections', () => {
+    expect(isResultCacheEnabled({ browser: 'node' } as any)).toBeTrue();
+    expect(isResultCacheEnabled({ browser: 'chrome', headless: true } as any)).toBeTrue();
+    expect(isResultCacheEnabled({ browser: 'node', fileFilter: 'sample' } as any)).toBeTrue();
+    expect(isResultCacheEnabled({ browser: 'node', selector: { suite: 'x' } } as any)).toBeTrue();
+    expect(isResultCacheEnabled({ browser: 'node', coverage: true } as any)).toBeFalse();
+    expect(isResultCacheEnabled({ browser: 'node', watch: true } as any)).toBeFalse();
+    expect(isResultCacheEnabled({
+      browser: 'node',
+      jasmineConfig: { env: { stopSpecOnExpectationFailure: true } },
+    } as any)).toBeFalse();
   });
 
   it('normalizes filenames and keys when saving and loading', () => {

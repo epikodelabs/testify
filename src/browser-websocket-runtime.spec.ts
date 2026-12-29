@@ -47,11 +47,15 @@ describe('Browser WebSocket runtime', () => {
     );
 
     expect(source).toContain(
-      'self.collectRunLevelFailures(result)',
+      'self.collectRunLevelFailures(finalResult)',
     );
 
     expect(source).toContain(
       'self.preRunFailures',
+    );
+
+    expect(source).toContain(
+      'self.cachedById[result.id]',
     );
   });
 

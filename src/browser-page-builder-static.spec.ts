@@ -69,5 +69,13 @@ describe('BrowserPageBuilder static reporter bridge', () => {
     // spec imports, so a top-level import failure still reports completion.
     expect(html.indexOf('new WebSocketEventForwarder()'))
       .toBeLessThan(html.indexOf('<script type="module">'));
+
+    const cachedHtml = builder.buildStatic(
+      ['forms.spec.mjs'],
+      [{ fullName: 'forms works', status: 'passed' }],
+    );
+    expect(cachedHtml).toContain(
+      'window.__testifyCachedResults = [{"fullName":"forms works","status":"passed"}];',
+    );
   });
 });

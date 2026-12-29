@@ -79,11 +79,8 @@ export function getActiveResultCachePath(outDir: string): string {
 
 export function isResultCacheEnabled(config: ViteJasmineConfig): boolean {
   return (
-    config.browser === 'node' &&
     !config.coverage &&
     !config.watch &&
-    !config.fileFilter &&
-    !config.selector &&
     !config.jasmineConfig?.env?.stopSpecOnExpectationFailure
   );
 }
@@ -306,7 +303,11 @@ function createCachedResultReporter(reporter: any, cachedState: any) {
     specDone(...args: any[]) {
       const [result] = args;
       const cached = result ? cachedState.cachedById[result.id] : undefined;
-      return call('specDone', cached ? [cached] : args);
+      const active = cached && (
+        !cachedState.activeSpecIds ||
+        cachedState.activeSpecIds.has(result.id)
+      );
+      return call('specDone', active ? [cached] : args);
     },
     suiteDone(...args: any[]) {
       return call('suiteDone', args);
