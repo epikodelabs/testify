@@ -50,6 +50,12 @@ describe('BrowserPageBuilder', () => {
     expect(html).toContain(
       'data-testify-tab',
     );
+    expect(html).toContain(
+      'testify-live-suites',
+    );
+    expect(html).toContain(
+      'testify-spec--running',
+    );
   });
 
   it('configures randomized static browser runs before Jasmine starts', () => {

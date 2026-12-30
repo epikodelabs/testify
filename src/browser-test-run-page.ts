@@ -398,6 +398,7 @@ body > .jasmine_html-reporter {
 .testify-spec--failed .testify-spec__mark { color: var(--tf-red); }
 .testify-spec--pending .testify-spec__mark { color: var(--tf-amber); }
 .testify-spec--excluded .testify-spec__mark { color: var(--tf-rule-strong); }
+.testify-spec--running .testify-spec__mark { color: var(--tf-amber); }
 .testify-spec__body {
   flex: 1 1 auto;
   min-width: 0;
@@ -440,6 +441,7 @@ body > .jasmine_html-reporter {
 .testify-spec--failed .testify-spec__status { color: var(--tf-red); }
 .testify-spec--pending .testify-spec__status { color: var(--tf-amber); }
 .testify-spec--excluded .testify-spec__status { color: var(--tf-ink-muted); }
+.testify-spec--running .testify-spec__status { color: var(--tf-amber); }
 .testify-suite--nested {
   margin: 8px 0 0 18px;
   padding: 8px 0 4px 16px;
@@ -892,6 +894,8 @@ export function getTestRunReportScript(): string {
   var totalDefined = 0;
   var executed = 0;
   var finished = false;
+  var liveSpec = null;
+  var liveTimer = null;
 
   var CHEVRON = '<svg class="testify-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5 7.5 6 4 9.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   var STATUS_LABEL = {
@@ -1136,15 +1140,19 @@ export function getTestRunReportScript(): string {
     '</li>';
   }
 
-  function renderSuite(node, parentPath, depth, analysis) {
-    var stats = analysis.statsBySuite.get(node);
-    if (!stats || stats.total === 0) return '';
+  function renderSuite(node, parentPath, depth, analysis, isLive, liveSpec) {
+    var live = Boolean(isLive);
+    var stats = live ? summarizeSuite(node) : analysis.statsBySuite.get(node);
+    if (!stats || (!live && stats.total === 0)) return '';
     var path = parentPath.concat([node.result.description]);
     var countParts = [];
     if (stats.failed > 0) countParts.push('<span class="testify-suite__count--failed">' + stats.failed + ' failed</span>');
     if (stats.pending > 0) countParts.push('<span class="testify-suite__count--pending">' + stats.pending + ' skipped</span>');
     if (stats.passed > 0) countParts.push('<span class="testify-suite__count--passed">' + stats.passed + ' passed</span>');
     if (stats.excluded > 0) countParts.push('<span class="testify-suite__count--excluded">' + stats.excluded + ' excluded</span>');
+    if (live && countParts.length === 0) {
+      countParts.push('<span class="testify-suite__count--passed">0 passed</span>');
+    }
     var countsHtml = countParts.join('<span class="testify-suite__sep">·</span>');
 
     var bodyParts = [];
@@ -1167,8 +1175,11 @@ export function getTestRunReportScript(): string {
         }));
       } else {
         flushSpecs();
-        bodyParts.push(renderSuite(child, path, depth + 1, analysis));
+        bodyParts.push(renderSuite(child, path, depth + 1, analysis, live, liveSpec));
       }
+    }
+    if (live && liveSpec && liveSpec.suiteNode === node) {
+      pendingSpecs.push(renderLiveSpecRow(liveSpec));
     }
     flushSpecs();
 
@@ -1185,6 +1196,47 @@ export function getTestRunReportScript(): string {
       '</header>' +
       bodyParts.join('') +
     '</section>';
+  }
+
+  function renderLiveSpecRow(liveSpec) {
+    return '<li class="testify-spec testify-spec--running">' +
+      '<span class="testify-spec__mark" aria-hidden="true">•</span>' +
+      '<div class="testify-spec__body">' +
+        '<span class="testify-spec__name">' + htmlEscape(liveSpec.result.description) + '</span>' +
+      '</div>' +
+      '<span class="testify-spec__duration">…</span>' +
+      '<span class="testify-spec__status">Running</span>' +
+    '</li>';
+  }
+
+  function renderLiveSuites(liveSpec) {
+    var htmlParts = [];
+    var directSpecs = [];
+    function flushDirect() {
+      if (directSpecs.length === 0) return;
+      htmlParts.push('<section class="testify-suite"><ul class="testify-specs">' + directSpecs.join('') + '</ul></section>');
+      directSpecs = [];
+    }
+    for (var i = 0; i < root.children.length; i++) {
+      var child = root.children[i];
+      if (child.type === 'suite') {
+        flushDirect();
+        htmlParts.push(renderSuite(child, [], 0, null, true, liveSpec));
+      } else if (child.type === 'spec') {
+        var specPath = [child.result.description];
+        directSpecs.push(renderSpecRow({
+          result: child.result,
+          suitePath: [],
+          path: specPath,
+          href: hrefWithPath(specPath)
+        }));
+      }
+    }
+    if (liveSpec && liveSpec.suiteNode === root) {
+      directSpecs.push(renderLiveSpecRow(liveSpec));
+    }
+    flushDirect();
+    return htmlParts.join('');
   }
 
   function renderSpecList(analysis) {
@@ -1351,13 +1403,29 @@ export function getTestRunReportScript(): string {
     bindReportInteractions(container);
   }
 
-  function updateRunningProgress() {
-    var fill = document.getElementById('testify-running-fill');
-    var progress = document.getElementById('testify-running-progress');
-    if (!fill || !progress) return;
+  function renderLive() {
+    if (finished) return;
+    var container = document.getElementById('testify-report');
+    if (!container) return;
     var percent = totalDefined > 0 ? Math.min(100, (executed / totalDefined) * 100) : 0;
-    fill.style.width = percent.toFixed(1) + '%';
-    progress.textContent = executed + ' of ' + totalDefined + ' specs complete';
+    var suitesHtml = renderLiveSuites(liveSpec);
+    container.innerHTML = '<div class="testify-running" role="status" aria-live="polite">' +
+      '<div class="testify-running__row">' +
+        '<p class="testify-running__title">Running specs…</p>' +
+        '<p class="testify-running__meta">' + executed + ' of ' + totalDefined + ' specs complete</p>' +
+      '</div>' +
+      '<div class="testify-running__track" aria-hidden="true"><span class="testify-running__fill" style="width:' + percent.toFixed(1) + '%"></span></div>' +
+    '</div>' +
+    (suitesHtml ? '<div class="testify-live-suites">' + suitesHtml + '</div>' : '');
+    container.hidden = false;
+  }
+
+  function scheduleLiveRender() {
+    if (finished || liveTimer) return;
+    liveTimer = setTimeout(function () {
+      liveTimer = null;
+      if (!finished) renderLive();
+    }, 30);
   }
 
   function markRunning() {
@@ -1365,29 +1433,21 @@ export function getTestRunReportScript(): string {
     if (version && window.jasmine.version) {
       version.textContent = 'Jasmine ' + window.jasmine.version;
     }
-    var container = document.getElementById('testify-report');
-    if (!container) return;
-    container.hidden = false;
-    container.innerHTML = '<div class="testify-running" role="status" aria-live="polite">' +
-      '<div class="testify-running__row">' +
-        '<p class="testify-running__title">Running specs…</p>' +
-        '<p class="testify-running__meta" id="testify-running-progress">0 of ' + totalDefined + ' specs complete</p>' +
-      '</div>' +
-      '<div class="testify-running__track" aria-hidden="true"><span class="testify-running__fill" id="testify-running-fill"></span></div>' +
-    '</div>';
-    updateRunningProgress();
+    renderLive();
   }
 
   env.addReporter({
     jasmineStarted: function (result) {
       totalDefined = result && typeof result.totalSpecsDefined === 'number' ? result.totalSpecsDefined : 0;
       executed = 0;
+      liveSpec = null;
       markRunning();
     },
     suiteStarted: function (result) {
       var node = { type: 'suite', result: Object.assign({}, result), children: [] };
       stack[stack.length - 1].children.push(node);
       stack.push(node);
+      scheduleLiveRender();
     },
     suiteDone: function (result) {
       var index = stack.length - 1;
@@ -1398,14 +1458,30 @@ export function getTestRunReportScript(): string {
         stack[index].result = Object.assign({}, stack[index].result, result);
         stack.length = index;
       }
+      scheduleLiveRender();
+    },
+    specStarted: function (result) {
+      liveSpec = {
+        result: Object.assign({}, result, { status: 'running' }),
+        suiteNode: stack[stack.length - 1]
+      };
+      scheduleLiveRender();
     },
     specDone: function (result) {
       stack[stack.length - 1].children.push({ type: 'spec', result: Object.assign({}, result) });
+      if (liveSpec && liveSpec.result.id === result.id) {
+        liveSpec = null;
+      }
       executed += 1;
-      if (!finished) updateRunningProgress();
+      scheduleLiveRender();
     },
     jasmineDone: function (result) {
       finished = true;
+      if (liveTimer) {
+        clearTimeout(liveTimer);
+        liveTimer = null;
+      }
+      liveSpec = null;
       renderReport(result || {});
     }
   });
