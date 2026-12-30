@@ -17,6 +17,7 @@
     "lib/"
   ],
   "scripts": {
+    "dev": "node --import tsx ./server.ts",
     "clean": "rimraf dist",
     "build:cli": "vite build --config vite.cli.config.ts && node build-package.js",
     "build:lib": "vite build --config vite.lib.config.ts && tsc -p tsconfig.declarations.json && node -e \"require('node:fs').renameSync('dist/testify/lib/lib.d.ts', 'dist/testify/lib/index.d.ts')\"",

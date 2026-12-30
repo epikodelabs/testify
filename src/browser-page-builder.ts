@@ -14,6 +14,10 @@ import {
   getWatchPageStatusScript,
   getWatchPageStyles,
 } from './browser-watch-page';
+import {
+  getTestRunPageHtml,
+  getTestRunPageStyles,
+} from './browser-test-run-page';
 import { getJasmineBrowserAssets } from './jasmine-browser-assets';
 import { generateRandomSeed } from './execution-plan';
 
@@ -103,15 +107,19 @@ export class BrowserPageBuilder {
     const perSpecTimeoutScript =
       this.getPerSpecTimeoutScript();
 
+    const pageTitle =
+      this.config.htmlOptions?.title ||
+      'Jasmine Test Runner';
+
     return createBrowserPage({
-      title:
-        this.config.htmlOptions?.title ||
-        'Jasmine Test Runner',
+      title: pageTitle,
       faviconTag:
         this.getFaviconTag(),
       headStyles: [
         `<link rel="stylesheet" href="${this.jasmineAssets.cssUrl}">`,
+        getTestRunPageStyles(),
       ],
+      bodyHtml: getTestRunPageHtml(pageTitle),
       headScripts: [
         this.getBrowserGlobalShim(),
         `<script src="${this.jasmineAssets.jasmineScriptUrl}"></script>`,
