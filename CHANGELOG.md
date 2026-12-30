@@ -4,7 +4,7 @@
 
 ### Added
 
-- Use the Jargon binary codec for WebSocket communication, with chunked encoding for large strings. JSON text frames are not part of the protocol and are rejected with a clear diagnostic.
+- Use the Jeronimo binary codec for WebSocket communication, with chunked encoding for large strings. JSON text frames are not part of the protocol and are rejected with a clear diagnostic.
 - Improve HMR and watch mode with consistent dependency analysis, cleaner status output, a visible browser status page, and a new `--headed` option.
 - Format `jasmine` CLI durations with integer units, matching the testify summary convention.
 

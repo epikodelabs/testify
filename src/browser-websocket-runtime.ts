@@ -1,4 +1,4 @@
-import { getBrowserJargonRuntimeSource } from './browser-jargon-runtime';
+import { getBrowserJeronimoRuntimeSource } from './browser-jeronimo-runtime';
 
 export interface BrowserWebSocketReporterScriptOptions {
   initialSeed: number;
@@ -14,24 +14,24 @@ export function getBrowserWebSocketReporterScript(
   } = options;
 
   return `
-${getBrowserJargonRuntimeSource()}
+${getBrowserJeronimoRuntimeSource()}
 
-const __testifyJargonLargeStringBytes = 60000;
-const __testifyJargonStringChunkBytes = 500000;
-const __testifyJargonBinaryStringMarker = '__testify_jargon_binary_string__';
-const __testifyJargonEncoder = new TextEncoder();
-const __testifyJargonDecoder = new TextDecoder();
+const __testifyJeronimoLargeStringBytes = 60000;
+const __testifyJeronimoStringChunkBytes = 500000;
+const __testifyJeronimoBinaryStringMarker = '__testify_jeronimo_binary_string__';
+const __testifyJeronimoEncoder = new TextEncoder();
+const __testifyJeronimoDecoder = new TextDecoder();
 
-function prepareForJargon(value, ancestors) {
+function prepareForJeronimo(value, ancestors) {
   if (typeof value === 'string') {
-    const bytes = __testifyJargonEncoder.encode(value);
-    if (bytes.byteLength <= __testifyJargonLargeStringBytes) return value;
+    const bytes = __testifyJeronimoEncoder.encode(value);
+    if (bytes.byteLength <= __testifyJeronimoLargeStringBytes) return value;
     const chunks = [];
-    for (let offset = 0; offset < bytes.byteLength; offset += __testifyJargonStringChunkBytes) {
-      chunks.push(bytes.slice(offset, offset + __testifyJargonStringChunkBytes));
+    for (let offset = 0; offset < bytes.byteLength; offset += __testifyJeronimoStringChunkBytes) {
+      chunks.push(bytes.slice(offset, offset + __testifyJeronimoStringChunkBytes));
     }
     const wrapped = {};
-    wrapped[__testifyJargonBinaryStringMarker] = chunks;
+    wrapped[__testifyJeronimoBinaryStringMarker] = chunks;
     return wrapped;
   }
   if (typeof value === 'function') return undefined;
@@ -42,41 +42,41 @@ function prepareForJargon(value, ancestors) {
   active.add(value);
   let result;
   if (Array.isArray(value)) {
-    result = value.map((item) => prepareForJargon(item, active));
+    result = value.map((item) => prepareForJeronimo(item, active));
   } else if (value instanceof Map) {
     result = new Map(Array.from(value, ([key, item]) => [
-      prepareForJargon(key, active),
-      prepareForJargon(item, active),
+      prepareForJeronimo(key, active),
+      prepareForJeronimo(item, active),
     ]));
   } else if (value instanceof Set) {
-    result = new Set(Array.from(value, (item) => prepareForJargon(item, active)));
+    result = new Set(Array.from(value, (item) => prepareForJeronimo(item, active)));
   } else {
     result = {};
     for (const key of Object.keys(value)) {
       const item = value[key];
       if (typeof item === 'function') continue;
-      result[key] = prepareForJargon(item, active);
+      result[key] = prepareForJeronimo(item, active);
     }
   }
   active.delete(value);
   return result;
 }
 
-function restoreFromJargon(value) {
-  if (Array.isArray(value)) return value.map(restoreFromJargon);
+function restoreFromJeronimo(value) {
+  if (Array.isArray(value)) return value.map(restoreFromJeronimo);
   if (value === null || typeof value !== 'object') return value;
   if (value instanceof Date || ArrayBuffer.isView(value)) return value;
   if (value instanceof Map) {
     return new Map(Array.from(value, ([key, item]) => [
-      restoreFromJargon(key),
-      restoreFromJargon(item),
+      restoreFromJeronimo(key),
+      restoreFromJeronimo(item),
     ]));
   }
   if (value instanceof Set) {
-    return new Set(Array.from(value, restoreFromJargon));
+    return new Set(Array.from(value, restoreFromJeronimo));
   }
   const keys = Object.keys(value);
-  if (keys.length === 1 && keys[0] === __testifyJargonBinaryStringMarker) {
+  if (keys.length === 1 && keys[0] === __testifyJeronimoBinaryStringMarker) {
     const chunks = value[keys[0]];
     if (Array.isArray(chunks)) {
       const byteChunks = chunks.map((chunk) =>
@@ -89,12 +89,12 @@ function restoreFromJargon(value) {
         combined.set(chunk, offset);
         offset += chunk.byteLength;
       }
-      return __testifyJargonDecoder.decode(combined);
+      return __testifyJeronimoDecoder.decode(combined);
     }
   }
   const restored = {};
   for (const [key, item] of Object.entries(value)) {
-    restored[key] = restoreFromJargon(item);
+    restored[key] = restoreFromJeronimo(item);
   }
   return restored;
 }
@@ -410,7 +410,7 @@ function WebSocketEventForwarder() {
 
     self.ws.onmessage = async (event) => {
       try {
-        const message = restoreFromJargon(Jargon.decode(event.data));
+        const message = restoreFromJeronimo(Jeronimo.decode(event.data));
         if (window.HMRClient && (message.type === 'hmr:connected' || message.type === 'hmr:update')) {
           await window.HMRClient.handleMessage(message);
         } else if (message.type === 'hmr:error') {
@@ -433,7 +433,7 @@ function WebSocketEventForwarder() {
   this.send = function (msg) {
     if (self.connected && self.ws && self.ws.readyState === WebSocket.OPEN) {
       try {
-        self.ws.send(Jargon.encode(prepareForJargon(msg)));
+        self.ws.send(Jeronimo.encode(prepareForJeronimo(msg)));
         return true;
       } catch (err) {
         console.error('Failed to send WebSocket message:', err);
@@ -616,7 +616,7 @@ function WebSocketEventForwarder() {
       ...finalResult,
       failedExpectations:
         self.collectRunLevelFailures(finalResult),
-      // Send the coverage map as a structured value: the Jargon binary
+      // Send the coverage map as a structured value: the Jeronimo binary
       // protocol encodes objects natively, so there is no JSON string step.
       coverage: coverage ?? null,
       timestamp: Date.now()

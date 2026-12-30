@@ -1,7 +1,7 @@
 import { decodeWebSocketMessage, encodeWebSocketMessage } from './ws-codec';
 
 describe('WebSocket codec', () => {
-  it('round-trips structured messages through Jargon binary frames', () => {
+  it('round-trips structured messages through Jeronimo binary frames', () => {
     const message = {
       type: 'specDone',
       total: 42n,
@@ -26,7 +26,7 @@ describe('WebSocket codec', () => {
     expect(decodeWebSocketMessage(Buffer.from(encoded))).toEqual({ type: 'jasmineStarted' });
   });
 
-  it('splits strings that exceed the Jargon string frame limit', () => {
+  it('splits strings that exceed the Jeronimo string frame limit', () => {
     const large = 'x'.repeat(200_000);
     const message = { type: 'hmr:update', data: { content: large } };
     const decoded = decodeWebSocketMessage(encodeWebSocketMessage(message));
@@ -45,15 +45,15 @@ describe('WebSocket codec', () => {
     });
   });
 
-  it('rejects JSON text frames: the protocol is Jargon binary only', () => {
+  it('rejects JSON text frames: the protocol is Jeronimo binary only', () => {
     // Text frames must fail with a clear diagnostic rather than being fed to
     // the binary decoder (which would report a confusing field-type error).
     expect(() => decodeWebSocketMessage('{"type":"hmr:ready"}')).toThrowError(
-      /Jargon binary protocol/,
+      /Jeronimo binary protocol/,
     );
     const frame = Buffer.from(JSON.stringify({ type: 'jasmineDone' }));
     expect(() => decodeWebSocketMessage(frame, false)).toThrowError(
-      /Jargon binary protocol/,
+      /Jeronimo binary protocol/,
     );
   });
 });

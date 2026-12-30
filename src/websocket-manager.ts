@@ -139,7 +139,7 @@ export class WebSocketManager extends EventEmitter {
             logger.error(WebSocketMessages.errorHandlingMessage(error));
           }
 
-          // Coverage arrives as a structured Jargon value (the wire protocol
+          // Coverage arrives as a structured Jeronimo value (the wire protocol
           // is binary-only), but it is still routed through the JSON cleaner
           // so report generation only ever sees JSON-safe data. A malformed
           // payload must not turn a green run into a failure: report it and

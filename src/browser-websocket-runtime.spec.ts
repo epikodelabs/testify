@@ -63,11 +63,11 @@ describe('Browser WebSocket runtime', () => {
     );
 
     expect(source).toContain(
-      'Jargon.encode(prepareForJargon(msg))',
+      'Jeronimo.encode(prepareForJeronimo(msg))',
     );
 
     expect(source).toContain(
-      'restoreFromJargon(Jargon.decode(event.data))',
+      'restoreFromJeronimo(Jeronimo.decode(event.data))',
     );
   });
 
