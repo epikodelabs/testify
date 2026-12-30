@@ -1275,7 +1275,6 @@ export class ViteJasmineRunner extends EventEmitter {
         logger.error(RunnerMessages.coverageGenerationFailed(error));
       });
       this.persistBrowserResultCache();
-      await this.browserManager.closeBrowser();
     };
 
     this.webSocketManager.on('testsCompleted', ({ success, coverage }) => {
@@ -1286,6 +1285,16 @@ export class ViteJasmineRunner extends EventEmitter {
       testSuccess = success;
       finishHeadedRunPromise = finishHeadedRun(coverage).catch((error) => {
         logger.error(RunnerMessages.finishHeadedRunFailed(error));
+      });
+    });
+
+    this.webSocketManager.on('sessionExitRequested', () => {
+      const closeAfterFinish = async () => {
+        if (finishHeadedRunPromise) await finishHeadedRunPromise;
+        await this.browserManager.closeBrowser();
+      };
+      closeAfterFinish().catch((error) => {
+        logger.error(RunnerMessages.sessionExitCleanupFailed(error));
       });
     });
 

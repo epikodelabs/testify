@@ -38,6 +38,18 @@ describe('BrowserPageBuilder', () => {
     expect(html).toContain(
       'jasmine.getEnv().configure({"random":false,"seed":0,"stopOnSpecFailure":false,"autoCleanClosures":false})',
     );
+    expect(html).toContain(
+      'id="testify-run-exit-hint" hidden',
+    );
+    expect(html).toContain(
+      "type: 'session:exit'",
+    );
+    expect(html).toContain(
+      'class="testify-report" id="testify-report" hidden',
+    );
+    expect(html).toContain(
+      'data-testify-tab',
+    );
   });
 
   it('configures randomized static browser runs before Jasmine starts', () => {
@@ -91,6 +103,9 @@ describe('BrowserPageBuilder', () => {
     expect(html).toContain('Watching for changes');
     expect(html).toContain('session.tests()');
     expect(html).toContain('session.help()');
+    expect(html).toContain('Press <kbd>F12</kbd> to open the DevTools console.');
+    expect(html).toContain('Press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Enter</kbd> to close watch mode.');
+    expect(html).toContain("type: 'session:exit'");
     expect(html).toContain('@keyframes testify-watch-pulse');
     expect(html).toContain('prefers-reduced-motion');
     expect(html).toContain('window.__testifyWatchStatus');

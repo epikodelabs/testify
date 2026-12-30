@@ -388,12 +388,6 @@ function WebSocketEventForwarder() {
       if (self.pendingFinish && self.messageQueue.length === 0) {
         self.pendingFinish = false;
         window.jasmineFinished = true;
-        if (!window.HMRClient) {
-          setTimeout(() => {
-            self.intentionallyClosed = true;
-            if (self.ws) self.ws.close();
-          }, 1000);
-        }
       }
     };
 
@@ -632,15 +626,10 @@ function WebSocketEventForwarder() {
     // onclose never reconnects once it is set — so only mark the run finished
     // after the completion message actually reached the socket. If it sits in
     // the offline queue, keep reconnecting; the flush in onopen publishes it.
+    // The socket stays open after completion so the result page can send
+    // session:exit when the user presses the close key combination.
     if (delivered) {
       window.jasmineFinished = true;
-
-      if (!window.HMRClient) {
-        setTimeout(() => {
-          self.intentionallyClosed = true;
-          if (self.ws) self.ws.close();
-        }, 1000);
-      }
     } else {
       self.pendingFinish = true;
     }

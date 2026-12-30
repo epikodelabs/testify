@@ -252,7 +252,7 @@ describe('Error signaling boundaries', () => {
     }
   });
 
-  it('closes a headed browser and succeeds even if coverage rejects', async () => {
+  it('keeps a headed browser open until session exit and succeeds even if coverage rejects', async () => {
     const runner = browserRunner();
     let onClose!: () => Promise<void>;
     runner.browserManager.openBrowser = async (_port: number, callback: () => Promise<void>) => { onClose = callback; };
@@ -261,6 +261,9 @@ describe('Error signaling boundaries', () => {
     const running = runner.runHeadedBrowserMode();
     for (let step = 0; step < 5; step++) await Promise.resolve();
     runner.webSocketManager.emit('testsCompleted', { success: true, coverage: {} });
+    for (let step = 0; step < 5; step++) await Promise.resolve();
+    expect(runner.browserManager.closeBrowser).not.toHaveBeenCalled();
+    runner.webSocketManager.emit('sessionExitRequested');
     for (let step = 0; step < 5; step++) await Promise.resolve();
     expect(runner.browserManager.closeBrowser).toHaveBeenCalledTimes(1);
     await onClose();

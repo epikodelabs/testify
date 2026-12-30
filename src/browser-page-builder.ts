@@ -15,8 +15,10 @@ import {
   getWatchPageStyles,
 } from './browser-watch-page';
 import {
+  getTestRunPageExitScript,
   getTestRunPageHtml,
   getTestRunPageStyles,
+  getTestRunReportScript,
 } from './browser-test-run-page';
 import { getJasmineBrowserAssets } from './jasmine-browser-assets';
 import { generateRandomSeed } from './execution-plan';
@@ -145,6 +147,12 @@ jasmine
   .addReporter(
     forwarder,
   );
+</script>`,
+        `<script>
+${getTestRunPageExitScript()}
+</script>`,
+        `<script>
+${getTestRunReportScript()}
 </script>`,
         `<script type="module">
 ${perSpecTimeoutScript}
