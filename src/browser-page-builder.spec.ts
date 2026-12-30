@@ -56,6 +56,12 @@ describe('BrowserPageBuilder', () => {
     expect(html).toContain(
       'testify-spec--running',
     );
+    expect(html).toContain(
+      'window.__testifyCachedById = cachedById;',
+    );
+    expect(html).toContain(
+      'window.__testifyCachedById && window.__testifyCachedById[result.id]',
+    );
   });
 
   it('configures randomized static browser runs before Jasmine starts', () => {

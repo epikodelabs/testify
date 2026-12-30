@@ -1,6 +1,6 @@
 {
   "name": "@epikodelabs/testify",
-  "version": "1.0.67",
+  "version": "1.0.68",
   "description": "A programmable test engine for Node and real browsers, with Jasmine as its first hosted test language.",
   "bin": {
     "jasmine": "bin/jasmine",
@@ -52,7 +52,7 @@
   },
   "homepage": "https://github.com/epikodelabs/testify#readme",
   "dependencies": {
-    "@epikodelabs/jargon": "^1.0.3",
+    "@epikodelabs/jeronimo": "^1.0.4",
     "@oxc-project/runtime": "^0.164.0",
     "chokidar": "^6.0.1",
     "commander": "^15.1.0",
@@ -74,7 +74,7 @@
     "ws": "^8.23.3"
   },
   "devDependencies": {
-    "@epikodelabs/testify": "^1.0.66",
+    "@epikodelabs/testify": "^1.0.59",
     "@eslint/eslintrc": "^3.3.7",
     "@eslint/js": "^10.0.1",
     "@types/express": "^5.0.6",

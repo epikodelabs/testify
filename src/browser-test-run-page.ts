@@ -895,7 +895,7 @@ export function getTestRunReportScript(): string {
   var executed = 0;
   var finished = false;
   var liveSpec = null;
-  var liveTimer = null;
+  var liveFrame = null;
 
   var CHEVRON = '<svg class="testify-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5 7.5 6 4 9.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   var STATUS_LABEL = {
@@ -1421,11 +1421,18 @@ export function getTestRunReportScript(): string {
   }
 
   function scheduleLiveRender() {
-    if (finished || liveTimer) return;
-    liveTimer = setTimeout(function () {
-      liveTimer = null;
-      if (!finished) renderLive();
-    }, 30);
+    if (finished || liveFrame !== null) return;
+    if (typeof window.requestAnimationFrame === 'function') {
+      liveFrame = window.requestAnimationFrame(function () {
+        liveFrame = null;
+        if (!finished) renderLive();
+      });
+    } else {
+      liveFrame = setTimeout(function () {
+        liveFrame = null;
+        if (!finished) renderLive();
+      }, 16);
+    }
   }
 
   function markRunning() {
@@ -1468,7 +1475,16 @@ export function getTestRunReportScript(): string {
       scheduleLiveRender();
     },
     specDone: function (result) {
-      stack[stack.length - 1].children.push({ type: 'spec', result: Object.assign({}, result) });
+      var cached = window.__testifyCachedById && window.__testifyCachedById[result.id];
+      var finalResult = cached
+        ? Object.assign({}, cached, {
+            id: result.id,
+            description: result.description || cached.description,
+            fullName: result.fullName || cached.fullName,
+            filename: result.filename || cached.filename
+          })
+        : result;
+      stack[stack.length - 1].children.push({ type: 'spec', result: Object.assign({}, finalResult) });
       if (liveSpec && liveSpec.result.id === result.id) {
         liveSpec = null;
       }
@@ -1477,10 +1493,7 @@ export function getTestRunReportScript(): string {
     },
     jasmineDone: function (result) {
       finished = true;
-      if (liveTimer) {
-        clearTimeout(liveTimer);
-        liveTimer = null;
-      }
+      liveFrame = null;
       liveSpec = null;
       renderReport(result || {});
     }

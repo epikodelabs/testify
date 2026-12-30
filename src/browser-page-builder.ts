@@ -200,6 +200,7 @@ ${this.getStaticSuiteFilterScript()}
     matched.push(cached);
   }
   if (Object.keys(cachedById).length === 0) return;
+  window.__testifyCachedById = cachedById;
   forwarder.setCachedResults(cachedById, matched);
   env.configure({
     specFilter: (spec) => {
