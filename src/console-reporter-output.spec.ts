@@ -485,6 +485,8 @@ describe('ConsoleReporter output sink', () => {
     const rendered = messages.join('');
     expect(rendered).toContain('1 skipped');
     expect(rendered).not.toContain('1 pending');
+    expect(rendered).not.toContain('1 excluded');
+    expect(rendered).not.toContain('[skipped]');
   });
 
   it('names and classifies a Jasmine-disabled spec in the final summary', () => {
@@ -509,7 +511,10 @@ describe('ConsoleReporter output sink', () => {
 
     const rendered = messages.join('');
     expect(rendered).toContain('1 disabled');
-    expect(rendered).toContain('[disabled] focused suite is disabled');
+    expect(rendered).toContain('TESTS INCOMPLETE');
+    expect(rendered).not.toContain('[disabled] focused suite is disabled');
+    const incompleteLine = rendered.split('\n').find(line => line.includes('TESTS INCOMPLETE')) ?? '';
+    expect(incompleteLine.startsWith('| ')).toBeTrue();
   });
 
   it('preserves long failures and stack frames inside the results panel', () => {
@@ -608,6 +613,85 @@ describe('ConsoleReporter output sink', () => {
       expect(renderTerminalPanel(' ', [' ', line], 'green', true).split('\n')).toHaveSize(5);
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: originalColumns, configurable: true });
+      if (originalForceColor === undefined) delete process.env.FORCE_COLOR;
+      else process.env.FORCE_COLOR = originalForceColor;
+      if (originalNoColor === undefined) delete process.env.NO_COLOR;
+      else process.env.NO_COLOR = originalNoColor;
+    }
+  });
+
+  it('ignores catalog specs Jasmine never executed in the summary counts', () => {
+    const messages: string[] = [];
+    const reporter = new ConsoleReporter({
+      showColors: false,
+      print: (...args) => messages.push(args.join('')),
+    });
+
+    reporter.setCatalog({
+      suites: [{ id: 'suite1', description: 'suite', fullName: 'suite' }],
+      specs: [
+        { id: 'spec1', description: 'runs', fullName: 'suite runs', suiteId: 'suite1' },
+        { id: 'spec2', description: 'never runs', fullName: 'suite never runs', suiteId: 'suite1' },
+        { id: 'spec3', description: 'filtered out', fullName: 'suite filtered out', suiteId: 'suite1' },
+      ],
+    });
+    reporter.jasmineStarted({ totalSpecsDefined: 3 });
+    reporter.specStarted({ id: 'spec1', description: 'runs', fullName: 'suite runs' });
+    reporter.specDone({ id: 'spec1', description: 'runs', fullName: 'suite runs', status: 'passed', duration: 5 });
+    reporter.specDone({ id: 'spec3', description: 'filtered out', fullName: 'suite filtered out', status: 'excluded' });
+    reporter.jasmineDone({ overallStatus: 'passed', totalTime: 1 });
+
+    const rendered = messages.join('');
+    expect(rendered).toContain('1 passed');
+    expect(rendered).toContain('pass rate: 100%');
+    expect(rendered).not.toContain('skipped');
+    expect(rendered).not.toContain('excluded');
+    expect(rendered).not.toContain('suite never runs');
+    expect(rendered).not.toContain('suite filtered out');
+    expect(rendered).not.toContain('[skipped]');
+    expect(rendered).not.toContain('[excluded]');
+  });
+
+  it('keeps the result-cache log link on one line inside the frame', () => {
+    const originalColumns = Object.getOwnPropertyDescriptor(process.stdout, 'columns');
+    const originalForceColor = process.env.FORCE_COLOR;
+    const originalNoColor = process.env.NO_COLOR;
+    Object.defineProperty(process.stdout, 'columns', { value: 60, configurable: true });
+    process.env.FORCE_COLOR = '1';
+    delete process.env.NO_COLOR;
+    const resultCachePath = path.resolve(
+      'dist/.vite-jasmine-build/.testify-result-cache-2026-12-29_07-24-37-634.json',
+    );
+    setResultCacheDisplayPath(resultCachePath);
+
+    try {
+      const messages: string[] = [];
+      const reporter = new ConsoleReporter({
+        showColors: true,
+        print: (...args) => messages.push(args.join('')),
+      });
+
+      reporter.jasmineStarted({ totalSpecsDefined: 1 });
+      reporter.specDone({
+        id: 'spec1',
+        description: 'passes',
+        fullName: 'suite passes',
+        status: 'passed',
+        duration: 12,
+      });
+      reporter.jasmineDone({ overallStatus: 'passed', totalTime: 10 });
+
+      const output = messages.join('');
+      expect(output).toContain('\x1b]8;;file://');
+      const plain = output.replace(ANSI_FULL_REGEX, '');
+      const logLines = plain.split('\n').filter(line => line.includes('Log:'));
+      expect(logLines).toHaveSize(1);
+      expect(logLines[0]).toContain('.json');
+      expect(logLines[0]).toMatch(/│$/);
+    } finally {
+      setResultCacheDisplayPath(null);
+      if (originalColumns) Object.defineProperty(process.stdout, 'columns', originalColumns);
+      else Reflect.deleteProperty(process.stdout, 'columns');
       if (originalForceColor === undefined) delete process.env.FORCE_COLOR;
       else process.env.FORCE_COLOR = originalForceColor;
       if (originalNoColor === undefined) delete process.env.NO_COLOR;
