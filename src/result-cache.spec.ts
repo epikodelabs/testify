@@ -85,9 +85,14 @@ describe('Result cache', () => {
         version: RESULT_CACHE_VERSION,
         configSignature: 'sig',
         graph: {
-          paths: ['src\\specs\\sample.spec.ts', 'src\\value.ts'],
-          hashes: ['12345678', 'abcdef12'],
-          edges: [[1], []],
+          'src\\specs\\sample.spec.ts': {
+            hash: '12345678',
+            dependencies: ['src\\value.ts'],
+          },
+          'src\\value.ts': {
+            hash: 'abcdef12',
+            dependencies: [],
+          },
         },
         specs: {
           'src\\specs\\sample.spec.ts': {
@@ -113,16 +118,36 @@ describe('Result cache', () => {
       const cacheName = fs.readdirSync(outDir).find((name) =>
         isResultCacheFileName(name),
       )!;
-      const raw = JSON.parse(fs.readFileSync(path.join(outDir, cacheName), 'utf8'));
+      const rawText = fs.readFileSync(path.join(outDir, cacheName), 'utf8');
+      expect(rawText).toContain('\n  "version": 3,');
+      expect(rawText.endsWith('\n')).toBeTrue();
+      const raw = JSON.parse(rawText);
       expect(Object.keys(raw)).toEqual(['version', 'configSignature', 'graph', 'specs']);
-      expect(raw.graph.paths).toEqual(['src/specs/sample.spec.ts', 'src/value.ts']);
-      expect(raw.graph.edges).toEqual([[1], []]);
+      expect(raw.graph).toEqual({
+        'src/specs/sample.spec.ts': {
+          hash: '12345678',
+          dependencies: ['src/value.ts'],
+        },
+        'src/value.ts': {
+          hash: 'abcdef12',
+          dependencies: [],
+        },
+      });
       expect(Object.keys(raw.specs)).toEqual(['src/specs/sample.spec.ts']);
       expect(raw.specs['src/specs/sample.spec.ts'].specResults[0].duration).toBe('2ms');
       expect(raw.specs['src/specs/sample.spec.ts'].dependencies).toBeUndefined();
 
       const loaded = loadResultCache(outDir)!;
-      expect(loaded.graph.paths).toEqual(['src/specs/sample.spec.ts', 'src/value.ts']);
+      expect(loaded.graph).toEqual({
+        'src/specs/sample.spec.ts': {
+          hash: '12345678',
+          dependencies: ['src/value.ts'],
+        },
+        'src/value.ts': {
+          hash: 'abcdef12',
+          dependencies: [],
+        },
+      });
       const entry = loaded.specs['src/specs/sample.spec.ts'];
       expect(entry.specResults[0].duration).toBe(2);
       expect((entry.specResults[0] as any).file).toBe('src/specs/sample.spec.ts');
@@ -181,9 +206,10 @@ describe('Result cache', () => {
     );
 
     expect(snapshot).toEqual({
-      paths: ['src/a.spec.ts', 'src/b.spec.ts', 'src/leaf.ts', 'src/shared.ts'],
-      hashes: ['hash-a', 'hash-b', 'hash-leaf', 'hash-shared'],
-      edges: [[3], [3], [], [2]],
+      'src/a.spec.ts': { hash: 'hash-a', dependencies: ['src/shared.ts'] },
+      'src/b.spec.ts': { hash: 'hash-b', dependencies: ['src/shared.ts'] },
+      'src/leaf.ts': { hash: 'hash-leaf', dependencies: [] },
+      'src/shared.ts': { hash: 'hash-shared', dependencies: ['src/leaf.ts'] },
     });
     const index = indexResultCacheGraph(snapshot);
     expect(getResultCacheSpecHash(snapshot, index, 'src/a.spec.ts')).toBe('hash-a');

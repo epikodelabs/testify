@@ -8,7 +8,7 @@ import type { ExecutionSpecResult } from './execution-result';
 import type { ViteJasmineConfig } from './vite-jasmine-config';
 
 export const RESULT_CACHE_FILE_NAME = '.testify-result-cache.json';
-export const RESULT_CACHE_VERSION = 2;
+export const RESULT_CACHE_VERSION = 3;
 const RESULT_CACHE_FILE_PATTERN =
   /^\.testify-result-cache-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}-\d{3}\.json$/;
 
@@ -26,15 +26,17 @@ export function getResultCacheDisplayPath(): string | null {
 /**
  * Content-addressed snapshot of the local import graph.
  *
- * Every file is stored once (`paths` + parallel `hashes`) and `edges` holds
- * direct dependency node indices, so specs sharing a library closure share
- * the same nodes instead of repeating a per-spec closure map.
+ * Every file is stored once, keyed by its project-relative path, with its
+ * content hash and direct dependency paths. Specs sharing a library closure
+ * therefore share the same graph entries instead of repeating a per-spec
+ * closure map, while the cache file stays readable for developers.
  */
-export interface ResultCacheGraph {
-  paths: string[];
-  hashes: string[];
-  edges: number[][];
+export interface ResultCacheGraphNode {
+  hash: string;
+  dependencies: string[];
 }
+
+export type ResultCacheGraph = Record<string, ResultCacheGraphNode>;
 
 export interface ResultCacheEntry {
   duration: string;
@@ -159,36 +161,33 @@ export function createResultCacheGraph(
   }
 
   const paths = [...filesByPath.keys()].sort((left, right) => left.localeCompare(right));
-  const indexByPath = new Map(paths.map((cachePath, index) => [cachePath, index]));
-  const hashes = paths.map((cachePath) => hashOf(filesByPath.get(cachePath)!));
-  const edges = paths.map((cachePath) => {
-    const dependencies = dependencyGraph.get(filesByPath.get(cachePath)!) ?? new Set<string>();
-    const indices = new Set<number>();
-    for (const dependency of dependencies) {
-      const dependencyIndex = indexByPath.get(toCachePath(dependency));
-      if (dependencyIndex !== undefined) indices.add(dependencyIndex);
+  const graph: ResultCacheGraph = {};
+  for (const cachePath of paths) {
+    const file = filesByPath.get(cachePath)!;
+    const dependencies = new Set<string>();
+    for (const dependency of dependencyGraph.get(file) ?? new Set<string>()) {
+      const dependencyPath = toCachePath(dependency);
+      if (filesByPath.has(dependencyPath)) dependencies.add(dependencyPath);
     }
-    return [...indices].sort((left, right) => left - right);
-  });
+    graph[cachePath] = {
+      hash: hashOf(file),
+      dependencies: [...dependencies].sort((left, right) => left.localeCompare(right)),
+    };
+  }
 
-  return { paths, hashes, edges };
+  return graph;
 }
 
-export function indexResultCacheGraph(graph: ResultCacheGraph): Map<string, number> {
-  const index = new Map<string, number>();
-  for (let nodeIndex = 0; nodeIndex < graph.paths.length; nodeIndex++) {
-    index.set(graph.paths[nodeIndex], nodeIndex);
-  }
-  return index;
+export function indexResultCacheGraph(graph: ResultCacheGraph): Map<string, ResultCacheGraphNode> {
+  return new Map(Object.entries(graph));
 }
 
 export function getResultCacheSpecHash(
   graph: ResultCacheGraph,
-  graphIndex: Map<string, number>,
+  graphIndex: Map<string, ResultCacheGraphNode>,
   specPath: string,
 ): string | undefined {
-  const nodeIndex = graphIndex.get(specPath);
-  return nodeIndex === undefined ? undefined : graph.hashes[nodeIndex];
+  return (graph[specPath] ?? graphIndex.get(specPath))?.hash;
 }
 
 /**
@@ -197,23 +196,24 @@ export function getResultCacheSpecHash(
  */
 export function getResultCacheClosureHashes(
   graph: ResultCacheGraph,
-  graphIndex: Map<string, number>,
+  graphIndex: Map<string, ResultCacheGraphNode>,
   specPath: string,
 ): Record<string, string> | null {
-  const start = graphIndex.get(specPath);
-  if (start === undefined) return null;
-  const seen = new Set<number>([start]);
-  const queue = [start];
+  if (!graph[specPath] && !graphIndex.has(specPath)) return null;
+  const seen = new Set<string>([specPath]);
+  const queue = [specPath];
   const dependencies: Record<string, string> = {};
   while (queue.length > 0) {
     const current = queue.shift()!;
-    if (current !== start) {
-      const hash = graph.hashes[current];
-      if (typeof hash !== 'string') return null;
-      dependencies[graph.paths[current]] = hash;
+    const node = graph[current] ?? graphIndex.get(current);
+    if (!node) return null;
+    if (current !== specPath) {
+      if (typeof node.hash !== 'string') return null;
+      dependencies[current] = node.hash;
     }
-    for (const next of graph.edges[current] ?? []) {
-      if (next < 0 || next >= graph.paths.length) return null;
+    for (const next of node.dependencies ?? []) {
+      const nextNode = graph[next] ?? graphIndex.get(next);
+      if (!nextNode) return null;
       if (!seen.has(next)) {
         seen.add(next);
         queue.push(next);
@@ -230,10 +230,10 @@ export function getResultCacheClosureHashes(
  */
 export function isResultCacheSpecReusable(
   currentGraph: ResultCacheGraph,
-  currentIndex: Map<string, number>,
+  currentIndex: Map<string, ResultCacheGraphNode>,
   specPath: string,
   cachedGraph: ResultCacheGraph,
-  cachedIndex: Map<string, number>,
+  cachedIndex: Map<string, ResultCacheGraphNode>,
 ): boolean {
   const currentSpecHash = getResultCacheSpecHash(currentGraph, currentIndex, specPath);
   const cachedSpecHash = getResultCacheSpecHash(cachedGraph, cachedIndex, specPath);
@@ -254,27 +254,18 @@ function isValidEntry(entry: unknown): entry is ResultCacheEntry {
 }
 
 function isValidResultCacheGraph(candidate: unknown): candidate is ResultCacheGraph {
-  if (!candidate || typeof candidate !== 'object') return false;
+  if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return false;
   const graph = candidate as Record<string, unknown>;
-  if (
-    !Array.isArray(graph.paths) ||
-    !Array.isArray(graph.hashes) ||
-    !Array.isArray(graph.edges)
-  ) {
-    return false;
-  }
-  const length = graph.paths.length;
-  if (graph.hashes.length !== length || graph.edges.length !== length) return false;
-  for (let index = 0; index < length; index++) {
-    if (typeof graph.paths[index] !== 'string' || typeof graph.hashes[index] !== 'string') {
-      return false;
-    }
-    const edges = graph.edges[index];
+  const paths = new Set(Object.keys(graph));
+  for (const path of paths) {
+    const node = graph[path];
+    if (!node || typeof node !== 'object' || Array.isArray(node)) return false;
+    const record = node as Record<string, unknown>;
+    if (typeof record.hash !== 'string') return false;
     if (
-      !Array.isArray(edges) ||
-      !edges.every(
-        (dependency) =>
-          Number.isInteger(dependency) && dependency >= 0 && dependency < length,
+      !Array.isArray(record.dependencies) ||
+      !record.dependencies.every(
+        (dependency) => typeof dependency === 'string' && paths.has(dependency),
       )
     ) {
       return false;
@@ -320,11 +311,15 @@ function normalizeResultCacheManifest(manifest: ResultCacheManifest): ResultCach
   }
   return {
     ...manifest,
-    graph: {
-      paths: manifest.graph.paths.map(norm),
-      hashes: [...manifest.graph.hashes],
-      edges: manifest.graph.edges.map((dependencies) => [...dependencies]),
-    },
+    graph: Object.fromEntries(
+      Object.entries(manifest.graph).map(([file, node]) => [
+        norm(file),
+        {
+          hash: node.hash,
+          dependencies: node.dependencies.map(norm),
+        },
+      ]),
+    ),
     specs,
   };
 }
@@ -375,7 +370,7 @@ export function saveResultCache(
     const tempPath = `${filePath}.${process.pid}.tmp`;
     fs.writeFileSync(
       tempPath,
-      JSON.stringify(normalized),
+      JSON.stringify(normalized, null, 2) + '\n',
       'utf8'
     );
     fs.renameSync(tempPath, filePath);
