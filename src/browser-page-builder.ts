@@ -21,6 +21,11 @@ import {
   getTestRunReportScript,
 } from './browser-test-run-page';
 import { getJasmineBrowserAssets } from './jasmine-browser-assets';
+import {
+  getRuntimeFrameHtml,
+  getTestRuntimeReportBridgeScript,
+  getTestRuntimeWatchStatusBridgeScript,
+} from './browser-runtime-frame';
 import { generateRandomSeed } from './execution-plan';
 
 function resolveEmbeddedFaviconHref():
@@ -72,6 +77,35 @@ export class BrowserPageBuilder {
   ) {}
 
   buildStatic(
+    _specFiles: string[],
+    _cachedSpecResults: readonly unknown[] = [],
+  ): string {
+    const pageTitle =
+      this.config.htmlOptions?.title ||
+      'Jasmine Test Runner';
+
+    return createBrowserPage({
+      title: pageTitle,
+      faviconTag:
+        this.getFaviconTag(),
+      headStyles: [
+        getTestRunPageStyles(),
+      ],
+      bodyHtml:
+        getTestRunPageHtml(pageTitle) +
+        getRuntimeFrameHtml(),
+      headScripts: [
+        `<script>
+${getTestRunPageExitScript()}
+</script>`,
+        `<script>
+${getTestRunReportScript()}
+</script>`,
+      ],
+    });
+  }
+
+  buildStaticRuntime(
     specFiles: string[],
     cachedSpecResults: readonly unknown[] = [],
   ): string {
@@ -108,25 +142,23 @@ export class BrowserPageBuilder {
     });
     const perSpecTimeoutScript =
       this.getPerSpecTimeoutScript();
-
-    const pageTitle =
-      this.config.htmlOptions?.title ||
-      'Jasmine Test Runner';
+    const splitBoot = this.jasmineAssets.bootScriptUrls.length > 1;
+    const bootScriptUrls = splitBoot
+      ? this.jasmineAssets.bootScriptUrls.slice(0, 1)
+      : this.jasmineAssets.bootScriptUrls;
 
     return createBrowserPage({
-      title: pageTitle,
-      faviconTag:
-        this.getFaviconTag(),
+      title: 'Testify runtime',
+      faviconTag: '',
       headStyles: [
         `<link rel="stylesheet" href="${this.jasmineAssets.cssUrl}">`,
-        getTestRunPageStyles(),
       ],
-      bodyHtml: getTestRunPageHtml(pageTitle),
+      bodyHtml: '<div class="jasmine_html-reporter"></div>',
       headScripts: [
         this.getBrowserGlobalShim(),
         `<script src="${this.jasmineAssets.jasmineScriptUrl}"></script>`,
         `<script src="${this.jasmineAssets.jasmineHtmlScriptUrl}"></script>`,
-        ...this.jasmineAssets.bootScriptUrls.map(
+        ...bootScriptUrls.map(
           (url) =>
             `<script src="${url}"></script>`,
         ),
@@ -134,6 +166,8 @@ export class BrowserPageBuilder {
 ${websocketReporter}
 
 window.__testifyCachedResults = ${cachedResultsJson};
+
+${getTestRuntimeReportBridgeScript()}
 
 const forwarder =
   new WebSocketEventForwarder();
@@ -145,14 +179,14 @@ forwarder.connect();
 jasmine
   .getEnv()
   .addReporter(
+    new TestifyReportBridge(),
+  );
+
+jasmine
+  .getEnv()
+  .addReporter(
     forwarder,
   );
-</script>`,
-        `<script>
-${getTestRunPageExitScript()}
-</script>`,
-        `<script>
-${getTestRunReportScript()}
 </script>`,
         `<script type="module">
 ${perSpecTimeoutScript}
@@ -211,6 +245,13 @@ ${this.getStaticSuiteFilterScript()}
 })();
 
 window.__testifyForwarder?.sendUserAgent?.();
+
+${splitBoot ? `const executeJasmine = () => jasmine.getEnv().execute();
+if (document.readyState === 'complete') {
+  setTimeout(executeJasmine, 0);
+} else {
+  window.addEventListener('load', executeJasmine, { once: true });
+}` : ''}
 </script>`,
       ],
     });
@@ -223,16 +264,31 @@ window.__testifyForwarder?.sendUserAgent?.();
         'Jasmine Test Runner (HMR)',
       faviconTag: this.getFaviconTag(),
       headStyles: [
-        `<link rel="stylesheet" href="${this.jasmineAssets.cssUrl}">`,
         getWatchPageStyles(),
       ],
+      bodyHtml:
+        getWatchPageHtml() +
+        getRuntimeFrameHtml(),
+      inlineScripts: [
+        getWatchPageStatusScript(),
+      ],
+    });
+  }
+
+  buildHmrRuntime(): string {
+    return createBrowserPage({
+      title: 'Testify runtime',
+      faviconTag: '',
+      headStyles: [
+        `<link rel="stylesheet" href="${this.jasmineAssets.cssUrl}">`,
+      ],
+      bodyHtml: '<div class="jasmine_html-reporter"></div>',
       headScripts: [
         `<script src="${this.jasmineAssets.jasmineScriptUrl}"></script>`,
         `<script src="${this.jasmineAssets.jasmineHtmlScriptUrl}"></script>`,
       ],
-      bodyHtml: getWatchPageHtml(),
       inlineScripts: [
-        getWatchPageStatusScript(),
+        getTestRuntimeWatchStatusBridgeScript(),
         this.getBrowserGlobalShimScript(),
         getBrowserJasmineRegistrationPatchScript(),
         getBrowserWebSocketReporterScript({

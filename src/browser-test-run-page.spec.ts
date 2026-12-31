@@ -30,4 +30,16 @@ describe('Browser test run page report', () => {
     expect(script).toContain('renderMetricPanel');
     expect(script).toContain('toggleMetricSort');
   });
+
+  it('renders report events received from the isolated runtime iframe', () => {
+    const script = getTestRunReportScript();
+
+    expect(script).not.toContain('window.jasmine.getEnv()');
+    expect(script).toContain('function handleReportEvent(name, payload)');
+    expect(script).toContain("data.type === 'testify:finished'");
+    expect(script).toContain("data.type === 'testify:report'");
+    expect(script).toContain('window.jasmineFinished = true;');
+    expect(script).toContain("var runtimeFrameId = 'testify-runtime-frame';");
+    expect(script).toContain('event.source !== frame.contentWindow');
+  });
 });

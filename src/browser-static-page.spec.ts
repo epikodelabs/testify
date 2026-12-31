@@ -22,18 +22,13 @@ describe('static browser page compatibility', () => {
       } as any);
 
     const html =
-      builder.buildStatic([
+      builder.buildStaticRuntime([
         'fixture.spec.mjs',
       ]);
 
     const boot0 =
       html.indexOf(
         'boot0.js',
-      );
-
-    const boot1 =
-      html.indexOf(
-        'boot1.js',
       );
 
     const moduleScript =
@@ -49,19 +44,24 @@ describe('static browser page compatibility', () => {
     expect(boot0)
       .toBeGreaterThan(-1);
 
-    expect(boot1)
-      .toBeGreaterThan(
-        boot0,
+    expect(html)
+      .not.toContain(
+        'boot1.js',
       );
 
     expect(moduleScript)
       .toBeGreaterThan(
-        boot1,
+        boot0,
       );
 
     expect(specImport)
       .toBeGreaterThan(
         moduleScript,
+      );
+
+    expect(html)
+      .toContain(
+        'jasmine.getEnv().execute()',
       );
 
     expect(html)
@@ -90,7 +90,7 @@ describe('static browser page compatibility', () => {
       } as any);
 
     const html =
-      builder.buildStatic([
+      builder.buildStaticRuntime([
         'fixture.spec.mjs',
       ]);
 
@@ -119,7 +119,7 @@ describe('static browser page compatibility', () => {
       } as any);
 
     const html =
-      builder.buildStatic([
+      builder.buildStaticRuntime([
         'fixture.spec.mjs',
       ]);
 

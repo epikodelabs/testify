@@ -7,6 +7,7 @@ import { EventEmitter } from 'node:events';
 import { BrowserManager } from './browser-manager';
 import { FileDiscoveryService } from './file-discovery-service';
 import { HtmlGenerator } from './html-generator';
+import { TESTIFY_RUNTIME_FILE_NAME } from './browser-runtime-frame';
 import { HttpServerManager } from './http-server-manager';
 import { NodeTestRunner } from './node-test-runner';
 import { runNodeCli } from './node-cli-runner';
@@ -882,7 +883,11 @@ export class ViteJasmineRunner extends EventEmitter {
       }
 
       const htmlPath = path.join(this.config.outDir, 'index.html');
-      const preserveHtml = this.shouldPreserve() && fs.existsSync(htmlPath) && !this.config.fileFilter;
+      const runtimePath = path.join(this.config.outDir, TESTIFY_RUNTIME_FILE_NAME);
+      const preserveHtml = this.shouldPreserve()
+        && fs.existsSync(htmlPath)
+        && fs.existsSync(runtimePath)
+        && !this.config.fileFilter;
       if (!(this.config.headless && this.config.browser === 'node') && !preserveHtml) {
         logger.preparationStep('PAGE', 'Generating browser test page...');
         if (this.config.watch) {

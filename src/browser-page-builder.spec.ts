@@ -25,17 +25,25 @@ describe('BrowserPageBuilder', () => {
       'forms.spec.mjs',
       'binding.spec.mjs',
     ]);
+    const runtimeHtml = builder.buildStaticRuntime([
+      'forms.spec.mjs',
+      'binding.spec.mjs',
+    ]);
 
-    expect(html).toContain(
+    expect(html).toContain('id="testify-runtime-frame"');
+    expect(html).toContain('src="testify-runtime.html"');
+    expect(html).not.toContain('forms.spec.mjs');
+    expect(html).not.toContain('globalThis.global ??= globalThis;');
+    expect(runtimeHtml).toContain(
       'forms.spec.mjs',
     );
-    expect(html).toContain(
+    expect(runtimeHtml).toContain(
       'binding.spec.mjs',
     );
-    expect(html).toContain(
+    expect(runtimeHtml).toContain(
       'globalThis.global ??= globalThis;',
     );
-    expect(html).toContain(
+    expect(runtimeHtml).toContain(
       'jasmine.getEnv().configure({"random":false,"seed":0,"stopOnSpecFailure":false,"autoCleanClosures":false})',
     );
     expect(html).toContain(
@@ -43,6 +51,9 @@ describe('BrowserPageBuilder', () => {
     );
     expect(html).toContain(
       "type: 'session:exit'",
+    );
+    expect(html).toContain(
+      'runtimeWindow.__testifyHost || runtimeWindow.__testifyForwarder',
     );
     expect(html).toContain(
       'class="testify-report" id="testify-report" hidden',
@@ -56,10 +67,10 @@ describe('BrowserPageBuilder', () => {
     expect(html).toContain(
       'testify-spec--running',
     );
-    expect(html).toContain(
+    expect(runtimeHtml).toContain(
       'window.__testifyCachedById = cachedById;',
     );
-    expect(html).toContain(
+    expect(runtimeHtml).toContain(
       'window.__testifyCachedById && window.__testifyCachedById[result.id]',
     );
   });
@@ -76,7 +87,7 @@ describe('BrowserPageBuilder', () => {
       },
     });
 
-    const html = builder.buildStatic(['forms.spec.mjs']);
+    const html = builder.buildStaticRuntime(['forms.spec.mjs']);
 
     expect(html).toContain(
       'jasmine.getEnv().configure({"random":true,"seed":42,"stopOnSpecFailure":false,"autoCleanClosures":false})',
@@ -88,6 +99,7 @@ describe('BrowserPageBuilder', () => {
       new BrowserPageBuilder(config);
 
     const html = builder.buildHmr();
+    const runtimeHtml = builder.buildHmrRuntime();
 
     expect(html).toContain(
       '<!DOCTYPE html>',
@@ -101,7 +113,9 @@ describe('BrowserPageBuilder', () => {
     expect(html).not.toContain(
       'assets/favicon.ico',
     );
-    expect(html).toContain(
+    expect(html).toContain('id="testify-runtime-frame"');
+    expect(html).not.toContain('globalThis.global ??= globalThis;');
+    expect(runtimeHtml).toContain(
       'globalThis.global ??= globalThis;',
     );
   });
@@ -122,6 +136,29 @@ describe('BrowserPageBuilder', () => {
     expect(html).toContain('prefers-reduced-motion');
     expect(html).toContain('window.__testifyWatchStatus');
     expect(html).toContain('class="jasmine_html-reporter"');
+    expect(html).toContain('function getRuntimeWindow()');
+    expect(html).toContain("data.type === 'testify:watch-status'");
+    expect(html).toContain("Object.defineProperty(window, 'session'");
+    expect(html).toContain('runtimeWindow.__testifyHost || runtimeWindow.__testifyForwarder');
+  });
+
+  it('isolates the HMR Jasmine runtime in a hidden iframe', () => {
+    const builder =
+      new BrowserPageBuilder(config);
+
+    const html = builder.buildHmr();
+    const runtimeHtml = builder.buildHmrRuntime();
+
+    expect(html).toContain('id="testify-runtime-frame"');
+    expect(html).toContain('src="testify-runtime.html"');
+    expect(html).not.toContain('HMRClient');
+    expect(html).not.toContain('WebSocketEventForwarder');
+    expect(html).not.toContain('installTestifyPlayground');
+    expect(runtimeHtml).toContain('HMRClient');
+    expect(runtimeHtml).toContain('WebSocketEventForwarder');
+    expect(runtimeHtml).toContain('installTestifyPlayground');
+    expect(runtimeHtml).toContain('testify:watch-status');
+    expect(runtimeHtml).toContain('window.__testifyHost = forwarder;');
   });
 
   it('installs a static Jasmine specFilter for a suite selector', () => {
@@ -130,7 +167,7 @@ describe('BrowserPageBuilder', () => {
       selector: { suite: 'Validation' },
     });
 
-    const html = builder.buildStatic(['forms.spec.mjs']);
+    const html = builder.buildStaticRuntime(['forms.spec.mjs']);
 
     expect(html).toContain('specFilter');
     expect(html).toContain('Validation');
@@ -147,10 +184,11 @@ describe('BrowserPageBuilder', () => {
     });
 
     const html = builder.buildStatic(['forms.spec.mjs']);
+    const runtimeHtml = builder.buildStaticRuntime(['forms.spec.mjs']);
 
     expect(html).toContain('<title>Testify &lt;&quot;suite&quot;&gt; &amp; more</title>');
-    expect(html).toContain('\\u003c/script>\\u003cimg src=x>');
-    expect(html).not.toContain('const suiteSelector = "</script>');
+    expect(runtimeHtml).toContain('\\u003c/script>\\u003cimg src=x>');
+    expect(runtimeHtml).not.toContain('const suiteSelector = "</script>');
   });
 
 });

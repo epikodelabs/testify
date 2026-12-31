@@ -9,6 +9,9 @@ import { BrowserPageBuilder } from './browser-page-builder';
 import {
   discoverBrowserBuildArtifacts,
 } from './browser-build-artifacts';
+import {
+  TESTIFY_RUNTIME_FILE_NAME,
+} from './browser-runtime-frame';
 
 export class HtmlGenerator {
   private readonly pageBuilder:
@@ -49,11 +52,16 @@ export class HtmlGenerator {
       selectedSpecFiles ?? artifacts.specFiles,
       cachedSpecResults,
     );
+    const runtimeContent = this.pageBuilder.buildStaticRuntime(
+      selectedSpecFiles ?? artifacts.specFiles,
+      cachedSpecResults,
+    );
 
     this.writePage(
       htmlContent,
       HtmlMessages.generatedTestPage,
     );
+    this.writeRuntimePage(runtimeContent);
   }
 
   async generateHtmlFileWithHmr():
@@ -62,11 +70,14 @@ export class HtmlGenerator {
 
     const htmlContent =
       this.pageBuilder.buildHmr();
+    const runtimeContent =
+      this.pageBuilder.buildHmrRuntime();
 
     this.writePage(
       htmlContent,
       HtmlMessages.generatedHmrTestPage,
     );
+    this.writeRuntimePage(runtimeContent);
   }
 
   private ensureOutputDirectory(): string {
@@ -104,5 +115,19 @@ export class HtmlGenerator {
     // Keep this reusable generator silent to avoid a duplicate prompt outside
     // the preparation card.
     void messageFactory;
+  }
+
+  private writeRuntimePage(runtimeContent: string): void {
+    const runtimePath = norm(
+      path.join(
+        this.config.outDir,
+        TESTIFY_RUNTIME_FILE_NAME,
+      ),
+    );
+
+    fs.writeFileSync(
+      runtimePath,
+      runtimeContent,
+    );
   }
 }

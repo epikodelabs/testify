@@ -1042,7 +1042,9 @@ export function getTestRunPageExitScript(): string {
     if (event.key !== 'Enter') return;
     event.preventDefault();
     exiting = true;
-    const forwarder = window.__testifyForwarder;
+    const runtimeFrame = document.getElementById('testify-runtime-frame');
+    const runtimeWindow = runtimeFrame && runtimeFrame.contentWindow;
+    const forwarder = runtimeWindow && (runtimeWindow.__testifyHost || runtimeWindow.__testifyForwarder);
     const sent = forwarder && typeof forwarder.send === 'function'
       ? forwarder.send({ type: 'session:exit', timestamp: Date.now() })
       : false;
@@ -1053,8 +1055,6 @@ export function getTestRunPageExitScript(): string {
 
 export function getTestRunReportScript(): string {
   return `(function () {
-  if (!window.jasmine || typeof window.jasmine.getEnv !== 'function') return;
-  var env = window.jasmine.getEnv();
   var root = { type: 'root', children: [] };
   var stack = [root];
   var totalDefined = 0;
@@ -1066,6 +1066,24 @@ export function getTestRunReportScript(): string {
   var activeTabName = null;
   var metricSort = { key: 'name', direction: 'asc' };
   var currentAnalysis = null;
+  var jasmineVersion = '';
+  var runtimeFrameId = 'testify-runtime-frame';
+  var runtimeSource = 'testify-runtime';
+
+  function resetRun() {
+    root = { type: 'root', children: [] };
+    stack = [root];
+    totalDefined = 0;
+    executed = 0;
+    finished = false;
+    liveSpec = null;
+    liveFrame = null;
+    activeMetric = null;
+    activeTabName = null;
+    metricSort = { key: 'name', direction: 'asc' };
+    currentAnalysis = null;
+    jasmineVersion = '';
+  }
 
   var CHEVRON = '<svg class="testify-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5 7.5 6 4 9.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   var STATUS_LABEL = {
@@ -1833,65 +1851,75 @@ export function getTestRunReportScript(): string {
 
   function markRunning() {
     var version = document.getElementById('testify-run-version');
-    if (version && window.jasmine.version) {
-      version.textContent = 'Jasmine ' + window.jasmine.version;
+    if (version && jasmineVersion) {
+      version.textContent = 'Jasmine ' + jasmineVersion;
     }
     renderLive();
   }
 
-  env.addReporter({
-    jasmineStarted: function (result) {
-      totalDefined = result && typeof result.totalSpecsDefined === 'number' ? result.totalSpecsDefined : 0;
-      executed = 0;
-      liveSpec = null;
+  function handleReportEvent(name, payload) {
+    if (name === 'jasmineStarted') {
+      resetRun();
+      totalDefined = payload && typeof payload.totalSpecsDefined === 'number' ? payload.totalSpecsDefined : 0;
+      jasmineVersion = payload && payload.jasmineVersion ? payload.jasmineVersion : '';
       markRunning();
-    },
-    suiteStarted: function (result) {
-      var node = { type: 'suite', result: Object.assign({}, result), children: [] };
-      stack[stack.length - 1].children.push(node);
-      stack.push(node);
+      return;
+    }
+    if (name === 'suiteStarted') {
+      var suiteNode = { type: 'suite', result: Object.assign({}, payload), children: [] };
+      stack[stack.length - 1].children.push(suiteNode);
+      stack.push(suiteNode);
       scheduleLiveRender();
-    },
-    suiteDone: function (result) {
+      return;
+    }
+    if (name === 'suiteDone') {
       var index = stack.length - 1;
-      while (index > 0 && stack[index].result.id !== result.id) {
+      while (index > 0 && stack[index].result.id !== payload.id) {
         index -= 1;
       }
       if (index > 0) {
-        stack[index].result = Object.assign({}, stack[index].result, result);
+        stack[index].result = Object.assign({}, stack[index].result, payload);
         stack.length = index;
       }
       scheduleLiveRender();
-    },
-    specStarted: function (result) {
+      return;
+    }
+    if (name === 'specStarted') {
       liveSpec = {
-        result: Object.assign({}, result, { status: 'running' }),
+        result: Object.assign({}, payload, { status: 'running' }),
         suiteNode: stack[stack.length - 1]
       };
       scheduleLiveRender();
-    },
-    specDone: function (result) {
-      var cached = window.__testifyCachedById && window.__testifyCachedById[result.id];
-      var finalResult = cached
-        ? Object.assign({}, cached, {
-            id: result.id,
-            description: result.description || cached.description,
-            fullName: result.fullName || cached.fullName,
-            filename: result.filename || cached.filename
-          })
-        : result;
-      stack[stack.length - 1].children.push({ type: 'spec', result: Object.assign({}, finalResult) });
-      if (liveSpec && liveSpec.result.id === result.id) {
+      return;
+    }
+    if (name === 'specDone') {
+      stack[stack.length - 1].children.push({ type: 'spec', result: Object.assign({}, payload) });
+      if (liveSpec && liveSpec.result.id === payload.id) {
         liveSpec = null;
       }
       executed += 1;
       scheduleLiveRender();
-    },
-    jasmineDone: function (result) {
+      return;
+    }
+    if (name === 'jasmineDone') {
       finished = true;
       liveFrame = null;
       liveSpec = null;
-      renderReport(result || {});
+      renderReport(payload || {});
+    }
+  }
+
+  window.addEventListener('message', function (event) {
+    var frame = document.getElementById(runtimeFrameId);
+    if (!frame || event.source !== frame.contentWindow) return;
+    var data = event.data;
+    if (!data || data.source !== runtimeSource) return;
+    if (data.type === 'testify:finished') {
+      window.jasmineFinished = true;
+      return;
+    }
+    if (data.type === 'testify:report') {
+      handleReportEvent(data.event, data.payload || {});
     }
   });
 })();`;
