@@ -53,6 +53,7 @@
   "homepage": "https://github.com/epikodelabs/testify#readme",
   "dependencies": {
     "@epikodelabs/jeronimo": "^1.0.4",
+    "@epikodelabs/coroutines": "^1.0.6",
     "@oxc-project/runtime": "^0.164.0",
     "chokidar": "^6.0.1",
     "commander": "^15.1.0",
