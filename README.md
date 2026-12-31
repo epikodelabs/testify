@@ -1,14 +1,6 @@
-<h1 align="center">
-  <img src="assets/favicon.ico" alt="Testify logo" width="48" height="48" valign="middle"> Testify
-</h1>
+# testify
 
-**Write tests. Get feedback. Ship with confidence.**
-
-Testify brings Jasmine and TypeScript together in a flexible testing workflow that runs in Node.js and real browsers.
-
-Keep writing the tests you already know. Run them where they make the most sense. Get fast feedback during development, verify real browser behavior when it matters, and debug failures without fighting your testing infrastructure.
-
-Testify handles the execution workflow so you can focus on what matters most: building software that works.
+A test runner for Jasmine that runs tests in **real browsers** (Chromium, Firefox, WebKit/Safari) or **Node.js**, with TypeScript, HMR, an interactive browser report, and code coverage out of the box.
 
 <p align="center">
   <a href="https://github.com/epikodelabs/testify/actions/workflows/build.yml"><img src="https://github.com/epikodelabs/testify/actions/workflows/build.yml/badge.svg?branch=main" alt="Build Status"></a>
@@ -16,54 +8,47 @@ Testify handles the execution workflow so you can focus on what matters most: bu
   <a href="https://www.npmjs.com/package/@epikodelabs/testify"><img src="https://img.shields.io/npm/dt/@epikodelabs/testify.svg?style=flat-square" alt="NPM Downloads"></a>
 </p>
 
-## Why Testify?
+---
 
-Great testing is about more than finding bugs. It's about making changes with confidence, understanding your code, and keeping development moving.
+## Highlights
 
-Testify gives you the flexibility to choose the right environment without splitting your tests across different tools or learning a new testing API.
+- 🌐 Real browser testing via Playwright — Chromium/Chrome, Firefox, WebKit/Safari, not JSDOM
+- ⚡ Node.js mode for fast unit tests in an isolated child process
+- 🔥 Hot Module Reload in headed watch mode
+- 🧭 Live Playground `session` API in browser DevTools — discover, plan, shard, run, retry
+- 📊 Interactive browser test report — live suite progress, failure stacks, performance tab, clickable and sortable summary metrics
+- 📦 TypeScript + source maps, zero config, `tsconfig` path aliases and workspace projects
+- 🎯 Run selected specs, suites, or files; control randomization, `--bail`, and per-spec timeouts
+- 📈 Istanbul coverage (HTML, LCOV, text) with source-map remapping
+- ⚡ Incremental build and result caches; `--no-cache` to bypass them
+- 🐞 VS Code debugging for single specs via `testify init`
 
-- **Fast feedback.** Run tests in Node.js when you don't need browser APIs, keeping your development loop quick.
-- **Real browser confidence.** Test actual browser behavior in Chrome, Firefox, or WebKit when it matters.
-- **One familiar API.** Use standard Jasmine `describe`, `it`, and `expect` across environments.
-- **TypeScript without ceremony.** Work directly with TypeScript and source maps instead of maintaining a separate test compilation workflow.
-- **Stay in the flow.** Watch mode and hot module replacement (HMR) help you get feedback as your code changes.
-- **Know your coverage.** Generate HTML, LCOV, and text reports to understand what your tests exercise.
-- **Focus on what matters.** Run individual specs or suites instead of waiting for your entire test collection.
-- **Debug with confidence.** Step through individual specs in Node.js or explore and execute tests interactively in the browser Playground.
+---
 
-You don't have to choose between fast tests and real browser tests. You can have both.
+## Installation
 
-## Get Started
-
-### Installation
-
-Install Testify as a development dependency:
+Requires Node.js 22.15 or newer.
 
 ```bash
 npm install --save-dev @epikodelabs/testify
+npx playwright install        # optional: preinstall browser binaries
 ```
 
-For browser testing, install the Playwright browser binaries:
+`npm install` only installs JavaScript dependencies — browser binaries are not downloaded during install. Before a browser run, Testify checks the selected Playwright browser and automatically installs its required Chromium, Firefox, or WebKit revision when it is missing.
+
+---
+
+## Quick Start
 
 ```bash
-npx playwright install
+npx testify init              # creates testify.json and configures editor/debug support
 ```
 
-Testify doesn't run a postinstall script that modifies your project. Browser binaries are installed only when you explicitly request them.
-
-### Your first test
-
-Run your test suite:
-
-```bash
-npx testify
-```
-
-Write tests using standard Jasmine syntax. There's no Testify-specific test API to learn:
+Write tests as normal `.spec.ts` or `.test.ts` Jasmine specs (`.js` and `.mjs` work too):
 
 ```typescript
 // tests/calculator.spec.ts
-import { Calculator } from '@contoso/calculator';
+import { Calculator } from '../src/calculator';
 
 describe('Calculator', () => {
   it('should add', () => {
@@ -72,206 +57,128 @@ describe('Calculator', () => {
 });
 ```
 
-That's it. Your Jasmine tests are ready to run.
-
-### Choose your environment
+Run:
 
 ```bash
-# Run in a headed browser
-npx testify
-
-# Force a headed browser even when testify.json sets headless
-npx testify --headed
-
-# Run in a headless browser
-npx testify --headless
-
-# Run in Node.js
-npx testify --browser node
-
-# Generate browser coverage
-npx testify --coverage
-
-# Start development watch mode
-npx testify --watch
+npx testify                   # headed browser (Chrome by default)
+npx testify --headed          # force a headed browser even if testify.json sets headless
+npx testify --headless        # headless browser (CI)
+npx testify --browser node    # fastest, Node.js only
+npx testify --coverage        # with code coverage
+npx testify --watch           # HMR watch mode (headed only)
 ```
 
-Start with the environment you need. Switch whenever your testing needs change.
+`testify init` creates `testify.json` when missing, adds `"jasmine"` to `compilerOptions.types` in your `tsconfig.json` (or `tsconfig.spec.json` / `tsconfig.test.json` / `tsconfig.jasmine.json`), and creates or updates `.vscode/launch.json`. If `@types/jasmine` is not installed, it prints the install command.
 
-## Choose Your Runtime
+---
 
-Different tests have different needs. Testify lets you choose the environment that makes the most sense for each run.
+## Execution Modes
 
-| Mode | Command | Best for |
+| Mode | Command | Best For |
 |------|---------|----------|
-| Headed browser | `npx testify` or `npx testify --headed` | Local development and browser debugging |
-| Headless browser | `npx testify --headless` | Automated browser tests and CI |
-| Headless Firefox | `npx testify --headless --browser firefox` | Firefox-specific behavior |
-| Headless WebKit | `npx testify --headless --browser webkit` | WebKit-specific behavior |
-| Node.js | `npx testify --browser node` | Fast tests without browser APIs |
-| Watch | `npx testify --watch` | Interactive development with HMR |
+| Browser (headed) | `npx testify` or `npx testify --headed` | Development, debugging |
+| Headless browser | `npx testify --headless [--browser chromium\|firefox\|webkit]` | CI/CD |
+| Node.js | `npx testify --browser node` | Fast unit tests |
+| Watch | `npx testify --watch` | Rapid iteration with HMR |
 
-### Mode restrictions
+**Notes:**
+- `--watch` requires headed browser mode; it cannot be combined with `--headless`, `--coverage`, or `--browser node`.
+- `--headless` and `--headed` are opposites and cannot be combined. `--headed` overrides `headless: true` in `testify.json` and cannot be used with `--browser node`.
+- `--browser node` implies headless mode.
+- Plain `npx testify` always performs a one-shot run; watch mode is opt-in via `--watch` (a `watch` value in `testify.json` is ignored by the CLI).
+- `--coverage` and watch mode are mutually exclusive; coverage from `testify.json` is disabled with a warning in watch mode.
+- In Node.js mode, suppress spec console output with `--silent`, `--quiet`, `-q`, or `"suppressConsoleLogs": true`.
+- Browser runs automatically exclude specs whose dependency graph imports Node-only modules or globals, and report the reason for each exclusion. Run those specs with `--browser node`.
+- Test files are discovered by `testDirs` as `*.spec.{ts,js,mjs}` and `*.test.{ts,js,mjs}`; source files are discovered by `srcDirs`.
 
-Watch mode requires a headed browser. It cannot be combined with `--headless`, `--coverage`, or `--browser node`.
-
-`--headless` and `--headed` are opposites and cannot be combined. `--headed` overrides `headless: true` in `testify.json` and cannot be used with `--browser node`.
-
-Coverage and watch mode are mutually exclusive.
-
-In Node.js mode, use `--silent` or `--quiet` to reduce console output.
+---
 
 ## Run the Tests You Need
 
-You don't always need the entire suite to answer a question.
-
-Testify lets you select tests by file, suite, or both. Narrow your run, get feedback sooner, and return to the work you're doing.
-
-### Select a file
-
-Use `--file` or its shorthand, `-f`:
+Use `--file` (`-f`) to select spec files and `--suite` (`-s`) to select suites and their descendants:
 
 ```bash
 npx testify --file forms.spec.ts
-npx testify -f forms.spec.ts
-```
-
-Simple filenames don't need quotes:
-
-```bash
-npx testify --file forms.spec.ts
-```
-
-For filenames containing spaces or shell-sensitive characters, use standard shell quoting:
-
-```bash
-npx testify --file "forms (legacy).spec.ts"
-```
-
-You can specify source filenames such as `forms.spec.ts`. Testify resolves them to the corresponding built test artifacts internally.
-
-If filenames repeat, provide a relative path or an absolute path to select a specific file:
-
-```bash
-npx testify --file src/admin/login.spec.ts
-```
-
-A basename such as `login.spec.ts` selects all matching files. An explicit relative or absolute path selects only the specified file.
-
-File resolution happens before environment preparation or process-lock acquisition. If multiple files match, Testify lists their paths instead of prompting for a choice. This works the same way in interactive terminals and CI.
-
-An unmatched explicit selector exits with usage code `2`.
-
-### Select a suite
-
-Use `--suite` or `-s`:
-
-```bash
-npx testify --suite Validation
 npx testify -s Validation
-```
-
-Quote suite names containing spaces or shell-sensitive characters:
-
-```bash
-npx testify --suite "Form Validation"
-npx testify -s "Validation (async)"
-```
-
-Selecting a suite also includes its descendant suites.
-
-### Combine selectors
-
-Select a suite within a specific file:
-
-```bash
 npx testify --file forms.spec.ts --suite Validation
-npx testify -f "forms (legacy).spec.ts" -s "Form Validation"
 ```
 
-A test must match both selectors to be included.
+Selectors combine with AND. A basename such as `login.spec.ts` selects every matching file; `--file login` matches `login.spec.ts` and `login.test.ts`. An explicit relative or absolute path selects only that file. Multiple matching files run together and are listed before preparation. An unmatched explicit selector exits with usage code `2`.
 
-## Browser Playground
+Other run controls:
 
-Testing doesn't have to be a black box.
+```bash
+npx testify --random --seed 42       # reproducible randomized order
+npx testify --no-random              # declaration order
+npx testify --bail                   # stop on the first expectation failure
+npx testify --timeout 30000          # per-spec timeout in milliseconds
+```
 
-In headed watch mode, Testify exposes a live `session` object in browser DevTools. The Playground lets you discover tests, build execution plans, run selected tests, and inspect results without leaving the browser. The watch browser window shows a live status page with these commands while you work.
+---
 
-Explore the current test catalog:
+## Playground and Session API
+
+In headed watch mode, Testify exposes a live `session` object in browser DevTools. The watch page shows the live status and available commands while HMR keeps the catalog current.
 
 ```js
 session.tests()
 session.suites()
 session.files()
-```
 
-Build a plan that selects matching tests:
-
-```js
 const plan = session
   .plan()
   .filter(test => /validation/i.test(test.fullName));
-```
 
-Execute the plan:
-
-```js
 const result = await session.execute(plan);
+const failed = plan.where(result, 'failed'); // 'passed' | 'failed' | 'unresolved'
+await session.rerun();
+await session.retry();
 ```
 
-Create a new plan from failed results:
+Plans can be shaped with `filter`, `slice`, `add`, `subtract`, `intersect`, `not`, and `where`. Session also supports `run`, `runSpec`, `runSuite`, `runFile`, deterministic `shard`/`partition`, `setSeed`/`resetSeed`, `stats`, `revision`, `changes`, `refresh`, searchable `session.help()`, and `await session.exit()`.
 
-```js
-const failed = plan.where(result, 'failed');
-```
+The same stable `RunnerSession` API is available programmatically from `@epikodelabs/testify`; low-level building blocks (`CatalogState`, `PlanningEngine`) live under `@epikodelabs/testify/internals`.
 
-Repeat the previous run or retry its failures:
+---
 
-```js
-await session.rerun()
-await session.retry()
-```
+## Browser Test Report
 
-Explore the interactive API or close the session:
+Browser runs display a report in the runner page:
 
-```js
-session.help()
-await session.exit()
-```
+- **Live progress** while suites and specs are running.
+- **Summary** with finish time, randomization seed/order, and clickable metric counts (`suites`, `passed`, `failed`, `skipped`, `excluded`).
+- **Metric lists** showing suites or specs for the selected metric, sortable by column headers (for example suite name, spec count, spec name, or duration).
+- **Tabs** for the nested spec list, failure details with messages and stack traces (selected automatically when failures exist), and performance statistics with the slowest specs.
 
-The Playground gives you a closer look at your tests and lets you take control of what runs next.
+---
 
-## Understand Your Coverage
-
-Coverage helps you see which parts of your code are exercised by your tests.
-
-Run browser tests with coverage enabled:
+## Code Coverage
 
 ```bash
 npx testify --coverage
 ```
 
-Testify produces:
+Generates `coverage/index.html`, `coverage/lcov.info`, `coverage/coverage.txt`, and a console text summary. Coverage is remapped through source maps, skips spec files and vendor chunks, and is unavailable in watch mode.
 
-- `coverage/index.html` — an interactive HTML report
-- `coverage/lcov.info` — an LCOV report for compatible tools
-- A text summary in the console
+---
 
-Coverage cannot be combined with watch mode.
+## Caching
 
-## Debug a Single Spec
+Testify caches compiled files and test results by content hashes of each source file and its dependencies. Changed files invalidate their dependents; unchanged specs can replay cached results.
 
-Sometimes you don't need a full test run. You just need to understand one failure.
+Structured run results are stored in `.testify-result-cache-<date>_<time>.json` in `outDir`; the latest file is reused and linked from the test summary. The cache is disabled for `--coverage`, `--watch`, `--bail`, runs with global errors, and whenever `--no-cache` is passed. `--no-cache` forces a full rebuild and complete run.
 
-Testify can configure VS Code to debug the current spec using its Node.js runner.
+---
 
-Initialize editor support once:
+## Single Spec Debugging
+
+Configure editor support once:
 
 ```bash
 npx testify init
 ```
 
-The generated launch configuration runs the current file through the Testify CLI:
+This creates or updates `.vscode/launch.json` with a **Debug current spec (testify)** entry that runs the current file through the Testify CLI in Node.js mode:
 
 ```bash
 node --enable-source-maps \
@@ -280,15 +187,122 @@ node --enable-source-maps \
   --file ./tests/example.spec.ts
 ```
 
-Testify automatically uses `tsx` and the nearest TypeScript project configuration. It also resolves extensionless relative imports and directory indexes consistently with its browser runner.
+Set breakpoints in VS Code and press F5. Testify uses `tsx` and the nearest TypeScript project configuration, including path aliases and relative TypeScript imports.
 
-Set your breakpoints, step through the test, and investigate the failure without executing the entire suite.
+The standalone `jasmine` CLI remains available for single-spec Node.js runs, and `npx jasmine init` writes or updates a separate **Debug current spec (jasmine)** entry:
 
-For comparison, `npx jasmine init` creates a separate `Debug current spec (jasmine)` entry for the standalone Jasmine CLI, which remains available for single-spec runs using `--spec`.
+```bash
+npx jasmine --spec ./tests/example.spec.ts
+```
 
-## Continuous Integration
+---
 
-A useful CI workflow can start with fast Node.js tests and then verify browser behavior with coverage.
+## Configuration (`testify.json`)
+
+```json
+{
+  "srcDirs": ["./src"],
+  "testDirs": ["./tests"],
+  "exclude": ["**/node_modules/**"],
+  "outDir": "./dist/.vite-jasmine-build",
+  "browser": "chrome",
+  "headless": false,
+  "port": 8888,
+  "coverage": false,
+  "suppressConsoleLogs": false,
+  "preserveOutputs": false,
+  "noCache": false,
+  "tsconfig": "tsconfig.json",
+  "jasmineConfig": {
+    "env": {
+      "random": true,
+      "seed": 0,
+      "stopSpecOnExpectationFailure": false,
+      "timeout": 120000
+    }
+  },
+  "viteBuildOptions": {
+    "target": "es2022",
+    "sourcemap": true,
+    "minify": false,
+    "preserveModules": false,
+    "preserveModulesRoot": "."
+  },
+  "htmlOptions": {
+    "title": "Jasmine Test Runner",
+    "preludeModules": []
+  }
+}
+```
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `srcDirs` | `string[]` | `["./src"]` | Source directories |
+| `testDirs` | `string[]` | `["./tests"]` | Test directories (`*.spec.*`, `*.test.*`) |
+| `exclude` | `string[]` | `["**/node_modules/**"]` | Exclude patterns for discovery |
+| `outDir` | `string` | `"./dist/.vite-jasmine-build"` | Build output directory |
+| `browser` | `string` | `"chrome"` | `chrome`, `chromium`, `firefox`, `webkit`, or `node` |
+| `headless` | `boolean` | `false` | Headless browser mode |
+| `port` | `number` | `8888` | Dev server port |
+| `coverage` | `boolean` | `false` | Enable coverage |
+| `suppressConsoleLogs` | `boolean` | `false` | Hide spec console output (Node) |
+| `preserveOutputs` | `boolean` | `false` | Skip regenerating `index.html` and `test-runner.mjs` when outputs exist |
+| `noCache` | `boolean` | `false` | Rebuild everything and run without caches |
+| `ansi` | `boolean` | `false` | Use plain ASCII output (no colors, emoji, or cursor control) |
+| `tsconfig` | `string` | `"tsconfig.json"` | TypeScript config path (default and `extends` path aliases are resolved) |
+| `jasmineConfig` | `object` | see above | Jasmine env options: `random`, `seed`, `stopSpecOnExpectationFailure`, `timeout` |
+| `viteBuildOptions` | `object` | see above | `target`, `sourcemap`, `minify`, `preserveModules`, `preserveModulesRoot` |
+| `viteConfig` | `object` | — | Custom Vite config (aliases, plugins, build options) |
+| `htmlOptions` | `object` | `{ "title": "Jasmine Test Runner", "preludeModules": [] }` | Browser runner title and modules imported before specs |
+| `angularOptions` | `object` | — | `{ "enableJitCompiler": true }` preloads `@angular/compiler` for partially compiled Angular libraries |
+| `project` | `string` | — | Project directory path; CLI `--project <name>` resolves package names via `tsconfig.json` references or workspace definitions |
+
+`htmlOptions.preludeModules` imports setup modules before specs run in both browser and Node runners. `testify init` generates a working `testify.json`; CLI flags override matching config values.
+
+---
+
+## CLI Reference
+
+| Flag | Description |
+|------|-------------|
+| `--headless` | Run in headless browser mode |
+| `--headed` | Run in a visible browser window (overrides `headless` in `testify.json`) |
+| `--browser <name>`, `-b <name>` | Select `chrome`, `chromium`, `firefox`, `webkit`, or `node` |
+| `--watch`, `-w` | Run a headed browser with watch mode and HMR |
+| `--coverage`, `-c` | Generate Istanbul coverage reports |
+| `--file <name>`, `-f <name>` | Run specs matching a filename |
+| `--suite <name>`, `-s <name>` | Run a matching suite and its descendants |
+| `--seed <number>` | Set the randomization seed |
+| `--random`, `--no-random` | Enable or disable spec-order randomization |
+| `--bail` | Stop the run on the first expectation failure |
+| `--timeout <ms>` | Per-spec timeout in milliseconds |
+| `--silent`, `--quiet`, `-q` | Suppress console logs in Node.js mode |
+| `--preserve` | Skip regenerating `index.html` and `test-runner.mjs` when outputs exist |
+| `--no-cache` | Rebuild all files and run the complete suite without caches |
+| `--exclusive` | Ask any previously running Testify instance to shut down |
+| `--project <name>`, `-p <name>` | Run tests only for the specified package or directory |
+| `--config <path>` | Load configuration from a specific file (default `testify.json`) |
+| `--port <number>` | Use a specific test server port |
+| `--ansi` | Use plain ASCII output (no colors, emoji, or cursor control) |
+| `--version`, `-v` | Display the Testify version |
+| `--help`, `-h` | Display CLI help |
+
+**Exit codes:** `0` success (including skipped/disabled/incomplete specs with no failures), `1` test failures, `2` invalid CLI usage, `3` configuration error, `4` internal error, `130` interrupted with SIGINT, `143` terminated with SIGTERM. A missing completion message is treated as an infrastructure error (`4`).
+
+### Save console output
+
+Use standard shell redirection:
+
+```bash
+npx testify --browser node > testify-output.log 2>&1
+npx testify --browser node 2>&1 | tee testify-output.log
+```
+
+PowerShell: `npx testify *> testify-output.log`. Set `NO_COLOR=1` or use `--ansi` to disable ANSI styling.
+
+---
+
+## CI/CD Example
 
 ```yaml
 name: Tests
@@ -305,97 +319,59 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps
       - run: npx testify --browser node
-      - run: npx testify --headless --browser chrome --coverage
+      - run: npx testify --headless --browser chromium --coverage
 ```
 
-Use the runtime that fits each stage of your workflow. Fast feedback first, browser verification when you need it.
+---
 
-## CLI Reference
+## Comparison
 
-| Flag | Description |
-|------|-------------|
-| `--headless` | Run in headless browser mode |
-| `--headed` | Run in a visible browser window (overrides `headless` in `testify.json`) |
-| `--browser <name>` | Select `chrome`, `chromium`, `firefox`, `webkit`, or `node` |
-| `--watch`, `-w` | Run a headed browser with watch mode and HMR |
-| `--coverage`, `-c` | Generate coverage reports |
-| `--file <name>`, `-f <name>` | Run specs matching a filename |
-| `--suite <name>`, `-s <name>` | Run a matching suite and its descendants |
-| `--seed <value>` | Set the randomization seed |
-| `--random`, `--no-random` | Enable or disable spec-order randomization |
-| `--bail` | Stop the run on the first spec failure |
-| `--timeout <ms>` | Per-spec timeout in milliseconds |
-| `--silent`, `--quiet`, `-q` | Suppress console logs in Node.js mode |
-| `--preserve` | Keep generated outputs instead of regenerating them |
-| `--no-cache` | Rebuild all files and run the complete suite without caches |
-| `--exclusive` | Acquire the run lock and ask any other active run to shut down |
-| `--project <name>`, `-p <name>` | Run against a named project configuration |
-| `--config <path>` | Load configuration from a specific file (default `testify.json`) |
-| `--port <number>` | Use a specific test server port |
-| `--ansi` | Use plain ASCII output (no colors, emoji, or cursor control) |
-| `--help`, `-h` | Display CLI help |
-| `--version`, `-v` | Display the Testify version |
+| Feature | testify | Jest | Vitest | Karma |
+|---------|---------|------|--------|-------|
+| Real browser testing | ✅ | ❌ | ❌ | ✅ |
+| Node.js execution | ✅ | ✅ | ✅ | ❌ |
+| HMR | ✅ | ✅ | ✅ | ❌ |
+| TypeScript (zero config) | ✅ | ✅ | ✅ | ⚠️ Plugin |
+| Code coverage | ✅ | ✅ | ✅ | ✅ |
+| Jasmine framework | ✅ | ❌ | ❌ | ✅ |
 
-### Exit codes
-
-| Code | Meaning |
-|------|---------|
-| `0` | Success, including runs with skipped tests and no failures |
-| `1` | Test failures |
-| `2` | Invalid CLI usage |
-| `3` | Configuration error |
-| `4` | Internal error |
-| `130` | Interrupted with SIGINT |
-| `143` | Terminated with SIGTERM |
-
-Skipped tests do not cause a run to fail. Coverage diagnostics do not change the test result. A missing completion message is treated as an infrastructure error (`4`).
-
-### Save console output
-
-Use your shell's standard redirection syntax to capture console output.
-
-Bash, zsh, or sh:
-
-```bash
-# Save stdout and stderr
-npx testify > testify-output.log 2>&1
-
-# Append to an existing file
-npx testify --browser node >> testify-output.log 2>&1
-
-# Display and save output at the same time
-npx testify --browser node 2>&1 | tee testify-output.log
-```
-
-PowerShell:
-
-```powershell
-npx testify *> testify-output.log
-```
-
-Set `NO_COLOR=1` to disable ANSI styling in the output.
-
-Testify stores structured run results in a `.testify-result-cache-*.json` file in `outDir`; the latest file is reused across runs, so its timestamp names when it was created. The test summary links to it when one is available. No cache file is written for `--coverage`, `--watch`, or `--bail` runs, for runs with global errors, or with `--no-cache`.
+---
 
 ## Troubleshooting
 
-Most issues come down to runtime setup or test discovery. Here's where to start.
-
-| Problem | What to try |
-|---------|-------------|
-| Browser executable is unavailable | Run `npx playwright install` |
-| Configured port is already in use | Select another port with `--port` |
-| No tests are discovered | Check test directories, `.spec.ts` / `.test.ts` filenames, and exclude patterns |
-| TypeScript imports fail | Verify that the active TypeScript project resolves the imports |
+| Issue | Fix |
+|-------|-----|
+| Browser executable is unavailable | Testify installs the selected Playwright browser automatically; preinstall with `npx playwright install` |
+| Port is already in use | Change `"port"` in `testify.json` or pass `--port` |
+| No tests are discovered | Check `testDirs`, `.spec.*` / `.test.*` filenames, and `exclude` patterns |
+| TypeScript imports fail | Verify `tsconfig.json` and the `tsconfig` path; path aliases are resolved from it |
 | Watch mode does not start | Use headed browser mode (`--headed` if config sets `headless`) without `--headless`, `--coverage`, or `--browser node` |
 | Coverage is not generated | Run with `--coverage` and without `--watch` |
+| Node-only spec in browser mode | Run it with `--browser node`; browser runs exclude such specs and report why |
+| Stale results or build output | Run with `--no-cache` |
 
-## Keep Testing. Keep Building.
+---
 
-Testify is here to make testing a natural part of development: familiar APIs, flexible runtimes, and tools that help you get from a change to confidence.
+## Development
 
-**Your code deserves good tests. Your workflow deserves to feel good, too.**
+```bash
+npm install
+npm run dev          # preview server at http://localhost:3000 (override with PORT)
+npm test             # Node.js test suite
+npm run typecheck    # TypeScript check
+npm run build        # build the publishable package under dist/testify
+npm run verify:release  # typecheck, build, smoke-test, and verify the package
+```
+
+The preview server runs the repository's test suite and serves the live watch and report pages (`/`, `/test-run`, `/runner`).
+
+---
+
+## License
 
 MIT © 2026
 
-[Install from NPM](https://www.npmjs.com/package/@epikodelabs/testify) · [View on GitHub](https://github.com/epikodelabs/testify)
+<p align="center">
+  <a href="https://www.npmjs.com/package/@epikodelabs/testify">Install from NPM</a> •
+  <a href="https://github.com/epikodelabs/testify">View on GitHub</a>
+</p>

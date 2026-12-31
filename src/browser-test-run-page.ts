@@ -227,6 +227,33 @@ body > .jasmine_html-reporter {
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
 }
+.testify-metric {
+  appearance: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px dotted var(--tf-rule-strong);
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.testify-metric:hover {
+  border-bottom-color: currentColor;
+  border-bottom-style: solid;
+}
+.testify-metric[aria-pressed="true"] {
+  border-bottom-color: currentColor;
+  border-bottom-style: solid;
+}
+.testify-metric:focus-visible {
+  outline: 2px solid var(--tf-green);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
 .testify-meta-sep {
   color: var(--tf-rule-strong);
 }
@@ -318,6 +345,135 @@ body > .jasmine_html-reporter {
 }
 .testify-panel[hidden] {
   display: none !important;
+}
+.testify-metric-panel {
+  padding: 16px 0 10px;
+}
+.testify-metric-panel[hidden] {
+  display: none !important;
+}
+.testify-metric-panel__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 2px;
+}
+.testify-metric-panel__title {
+  margin: 0;
+  color: var(--tf-ink);
+  font-family: var(--tf-font-serif);
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+.testify-metric-panel__count {
+  margin: 0;
+  color: var(--tf-ink-muted);
+  font-family: var(--tf-font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.testify-metric-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.testify-metric-table th {
+  padding: 11px 0 8px;
+  border-bottom: 1px solid var(--tf-rule);
+  color: var(--tf-ink-muted);
+  font-size: 11.5px;
+  font-weight: 400;
+  text-align: left;
+  white-space: nowrap;
+}
+.testify-metric-table td {
+  padding: 9px 0;
+  border-top: 1px solid var(--tf-rule-soft);
+  color: var(--tf-ink-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+  vertical-align: baseline;
+}
+.testify-metric-table tbody tr:first-child td {
+  border-top: 0;
+}
+.testify-metric-table th.testify-metric__num,
+.testify-metric-table td.testify-metric__num,
+.testify-metric-table th.testify-metric__duration-col,
+.testify-metric-table td.testify-metric__duration-col {
+  text-align: right;
+}
+.testify-metric__num {
+  width: 76px;
+  white-space: nowrap;
+}
+.testify-metric__duration-col {
+  width: 142px;
+  white-space: nowrap;
+}
+.testify-metric__name {
+  color: var(--tf-ink-secondary);
+  text-decoration: none;
+}
+.testify-metric__name:hover {
+  color: var(--tf-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.testify-metric__note {
+  margin: 1px 0 0;
+  color: var(--tf-ink-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.testify-metric__duration {
+  color: var(--tf-ink-muted);
+  font-family: var(--tf-font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.testify-sort {
+  appearance: none;
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 4px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.testify-metric-table th.testify-metric__duration-col .testify-sort,
+.testify-metric-table th.testify-metric__num .testify-sort {
+  justify-content: flex-end;
+}
+.testify-sort:hover {
+  color: var(--tf-ink);
+}
+.testify-sort:focus-visible {
+  outline: 2px solid var(--tf-green);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.testify-sort__indicator {
+  color: var(--tf-rule-strong);
+  font-family: var(--tf-font-mono);
+  font-size: 10px;
+  line-height: 1;
+}
+.testify-metric-table th[aria-sort="ascending"] .testify-sort,
+.testify-metric-table th[aria-sort="descending"] .testify-sort {
+  color: var(--tf-ink);
+}
+.testify-metric-table th[aria-sort="ascending"] .testify-sort__indicator,
+.testify-metric-table th[aria-sort="descending"] .testify-sort__indicator {
+  color: var(--tf-ink-secondary);
 }
 .testify-suite {
   margin: 0;
@@ -813,6 +969,16 @@ body > .jasmine_html-reporter {
   .testify-summary__meta {
     margin-left: 16px;
   }
+  .testify-metric-panel__head {
+    flex-direction: column;
+    gap: 2px;
+  }
+  .testify-metric__num {
+    width: 56px;
+  }
+  .testify-metric__duration-col {
+    width: 96px;
+  }
   .testify-toolbar {
     align-items: center;
   }
@@ -896,6 +1062,10 @@ export function getTestRunReportScript(): string {
   var finished = false;
   var liveSpec = null;
   var liveFrame = null;
+  var activeMetric = null;
+  var activeTabName = null;
+  var metricSort = { key: 'name', direction: 'asc' };
+  var currentAnalysis = null;
 
   var CHEVRON = '<svg class="testify-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5 7.5 6 4 9.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   var STATUS_LABEL = {
@@ -909,6 +1079,20 @@ export function getTestRunReportScript(): string {
     failed: '×',
     pending: '•',
     excluded: '•'
+  };
+  var METRIC_LABELS = {
+    suites: 'Suites',
+    passed: 'Passed specs',
+    failed: 'Failed specs',
+    pending: 'Skipped specs',
+    excluded: 'Excluded specs'
+  };
+  var METRIC_EMPTY = {
+    suites: 'No suites to show.',
+    passed: 'No passed specs.',
+    failed: 'No failed specs.',
+    pending: 'No skipped specs.',
+    excluded: 'No excluded specs.'
   };
 
   function htmlEscape(value) {
@@ -937,6 +1121,39 @@ export function getTestRunReportScript(): string {
 
   function pluralize(word, count) {
     return count + ' ' + word + (count === 1 ? '' : 's');
+  }
+
+  function compareSortValues(left, right) {
+    if (typeof left === 'number' && typeof right === 'number') {
+      return left - right;
+    }
+    var a = String(left == null ? '' : left).toLowerCase();
+    var b = String(right == null ? '' : right).toLowerCase();
+    if (a < b) return -1;
+    if (a > b) return 1;
+    return 0;
+  }
+
+  function sortMetricRows(rows) {
+    var direction = metricSort.direction === 'desc' ? -1 : 1;
+    return rows
+      .map(function (row, index) {
+        return { row: row, index: index };
+      })
+      .sort(function (left, right) {
+        var order = compareSortValues(
+          left.row.sortValues[metricSort.key],
+          right.row.sortValues[metricSort.key]
+        );
+        if (order === 0 && metricSort.key !== 'name') {
+          order = compareSortValues(left.row.sortValues.name, right.row.sortValues.name);
+        }
+        if (order === 0) return left.index - right.index;
+        return order * direction;
+      })
+      .map(function (entry) {
+        return entry.row;
+      });
   }
 
   function hrefWithPath(path) {
@@ -1077,17 +1294,23 @@ export function getTestRunReportScript(): string {
       verdict = { key: 'passed', headline: counts.passed === 1 ? '1 spec passed' : 'All ' + counts.passed + ' specs passed' };
     }
 
+    function metricButton(key, label, colorClass, title) {
+      return '<button type="button" class="testify-metric' + (colorClass ? ' ' + colorClass : '') + '" data-testify-metric="' + key + '" aria-controls="testify-metric-panel" aria-pressed="false" title="' + htmlEscape(title) + '">' + htmlEscape(label) + '</button>';
+    }
     var metaParts = [
-      '<span>' + pluralize('suite', analysis.suites.length) + '</span>',
+      metricButton('suites', pluralize('suite', analysis.suites.length), '', 'Show suites'),
       '<span class="testify-meta-sep">·</span>',
-      '<span class="' + (counts.passed > 0 ? 'testify-count--passed' : '') + '">' + counts.passed + ' passed</span>',
+      metricButton('passed', counts.passed + ' passed', counts.passed > 0 ? 'testify-count--passed' : '', 'Show passed specs'),
       '<span class="testify-meta-sep">·</span>',
-      '<span class="' + (counts.failed > 0 ? 'testify-count--failed' : '') + '">' + counts.failed + ' failed</span>',
+      metricButton('failed', counts.failed + ' failed', counts.failed > 0 ? 'testify-count--failed' : '', 'Show failed specs'),
       '<span class="testify-meta-sep">·</span>',
-      '<span class="' + (counts.pending > 0 ? 'testify-count--pending' : '') + '">' + counts.pending + ' skipped</span>'
+      metricButton('pending', counts.pending + ' skipped', counts.pending > 0 ? 'testify-count--pending' : '', 'Show skipped specs')
     ];
     if (counts.excluded > 0) {
-      metaParts.push('<span class="testify-meta-sep">·</span>', '<span>' + counts.excluded + ' excluded</span>');
+      metaParts.push(
+        '<span class="testify-meta-sep">·</span>',
+        metricButton('excluded', counts.excluded + ' excluded', '', 'Show excluded specs')
+      );
     }
     if (order.random && order.seed != null) {
       metaParts.push(
@@ -1120,6 +1343,105 @@ export function getTestRunReportScript(): string {
         '<div class="testify-summary__meter" aria-hidden="true">' + meterSegments + '</div>' +
       '</section>'
     };
+  }
+
+  function renderSortHeader(key, label, className) {
+    var active = metricSort.key === key;
+    var ariaSort = active
+      ? (metricSort.direction === 'desc' ? 'descending' : 'ascending')
+      : 'none';
+    var indicator = active
+      ? (metricSort.direction === 'desc' ? '↓' : '↑')
+      : '↕';
+    return '<th scope="col"' + (className ? ' class="' + className + '"' : '') + ' aria-sort="' + ariaSort + '">' +
+      '<button type="button" class="testify-sort" data-testify-sort="' + key + '">' +
+        htmlEscape(label) +
+        '<span class="testify-sort__indicator" aria-hidden="true">' + indicator + '</span>' +
+      '</button>' +
+    '</th>';
+  }
+
+  function renderMetricPanel(analysis) {
+    if (!analysis || !activeMetric) return '';
+    var title = METRIC_LABELS[activeMetric] || activeMetric;
+    var isSuites = activeMetric === 'suites';
+    var count = isSuites ? analysis.suites.length : (analysis.counts[activeMetric] || 0);
+    var rows = [];
+    var headCells = '';
+
+    if (isSuites) {
+      rows = analysis.suites.map(function (entry) {
+        var stats = entry.stats;
+        var name = entry.path.join(' › ');
+        var parts = [];
+        if (stats.failed > 0) parts.push(stats.failed + ' failed');
+        if (stats.pending > 0) parts.push(stats.pending + ' skipped');
+        if (stats.passed > 0) parts.push(stats.passed + ' passed');
+        if (stats.excluded > 0) parts.push(stats.excluded + ' excluded');
+        if (parts.length === 0) parts.push('0 passed');
+        return {
+          sortValues: {
+            name: name,
+            total: stats.total,
+            duration: stats.duration
+          },
+          html: '<tr>' +
+            '<td>' +
+              '<a class="testify-metric__name" href="' + htmlEscape(hrefWithPath(entry.path)) + '" title="Run this suite only">' + htmlEscape(name) + '</a>' +
+              '<p class="testify-metric__note">' + htmlEscape(parts.join(' · ')) + '</p>' +
+            '</td>' +
+            '<td class="testify-metric__num">' + stats.total + '</td>' +
+            '<td class="testify-metric__duration-col"><span class="testify-metric__duration">' + htmlEscape(formatDuration(stats.duration)) + '</span></td>' +
+          '</tr>'
+        };
+      });
+      headCells = renderSortHeader('name', 'Suite') +
+        renderSortHeader('total', 'Specs', 'testify-metric__num') +
+        renderSortHeader('duration', 'Duration', 'testify-metric__duration-col');
+    } else {
+      rows = analysis.specs.filter(function (entry) {
+        return normalizeStatus(entry.result.status) === activeMetric;
+      }).map(function (entry) {
+        var result = entry.result;
+        var notes = [];
+        var suiteName = entry.suitePath.join(' › ');
+        if (suiteName) {
+          notes.push('<p class="testify-metric__note">' + htmlEscape(suiteName) + '</p>');
+        }
+        if (activeMetric === 'pending' && result.pendingReason) {
+          notes.push('<p class="testify-metric__note">' + htmlEscape(result.pendingReason) + '</p>');
+        }
+        return {
+          sortValues: {
+            name: result.fullName || entry.path.join(' › ') || result.description || '',
+            duration: Number(result.duration) || 0
+          },
+          html: '<tr>' +
+            '<td>' +
+              '<a class="testify-metric__name" href="' + htmlEscape(entry.href) + '" title="Run this spec only">' + htmlEscape(result.description || result.fullName || '') + '</a>' +
+              notes.join('') +
+            '</td>' +
+            '<td class="testify-metric__duration-col"><span class="testify-metric__duration">' + htmlEscape(formatDuration(result.duration || 0)) + '</span></td>' +
+          '</tr>'
+        };
+      });
+      headCells = renderSortHeader('name', 'Spec') +
+        renderSortHeader('duration', 'Duration', 'testify-metric__duration-col');
+    }
+
+    var sortedRows = sortMetricRows(rows);
+    var body = sortedRows.length === 0
+      ? '<div class="testify-empty">' + htmlEscape(METRIC_EMPTY[activeMetric] || 'Nothing to show.') + '</div>'
+      : '<table class="testify-metric-table">' +
+          '<thead><tr>' + headCells + '</tr></thead>' +
+          '<tbody>' + sortedRows.map(function (row) { return row.html; }).join('') + '</tbody>' +
+        '</table>';
+
+    return '<div class="testify-metric-panel__head">' +
+        '<h2 class="testify-metric-panel__title">' + htmlEscape(title) + '</h2>' +
+        '<p class="testify-metric-panel__count">' + htmlEscape(pluralize(isSuites ? 'suite' : 'spec', count)) + '</p>' +
+      '</div>' +
+      body;
   }
 
   function renderSpecRow(entry) {
@@ -1341,32 +1663,114 @@ export function getTestRunReportScript(): string {
     '</div>';
   }
 
-  function bindReportInteractions(container) {
+  function updateMetricButtons(container) {
+    var buttons = container.querySelectorAll('[data-testify-metric]');
+    for (var i = 0; i < buttons.length; i++) {
+      var key = buttons[i].getAttribute('data-testify-metric');
+      buttons[i].setAttribute('aria-pressed', key === activeMetric ? 'true' : 'false');
+    }
+  }
+
+  function activateTab(container, name) {
+    activeTabName = name;
+    activeMetric = null;
     var tabs = container.querySelectorAll('[data-testify-tab]');
     var panels = container.querySelectorAll('[data-testify-panel]');
-    function activateTab(name) {
-      for (var i = 0; i < tabs.length; i++) {
-        var isActive = tabs[i].getAttribute('data-testify-tab') === name;
-        tabs[i].setAttribute('aria-selected', isActive ? 'true' : 'false');
-        tabs[i].setAttribute('tabindex', isActive ? '0' : '-1');
-      }
-      for (var p = 0; p < panels.length; p++) {
-        panels[p].hidden = panels[p].getAttribute('data-testify-panel') !== name;
-      }
+    for (var i = 0; i < tabs.length; i++) {
+      var isActive = tabs[i].getAttribute('data-testify-tab') === name;
+      tabs[i].setAttribute('aria-selected', isActive ? 'true' : 'false');
+      tabs[i].setAttribute('tabindex', isActive ? '0' : '-1');
     }
-    for (var t = 0; t < tabs.length; t++) {
-      (function (tab) {
-        tab.addEventListener('click', function () {
-          activateTab(tab.getAttribute('data-testify-tab'));
-        });
-      })(tabs[t]);
+    for (var p = 0; p < panels.length; p++) {
+      panels[p].hidden = panels[p].getAttribute('data-testify-panel') !== name;
     }
+    var metricPanel = container.querySelector('[data-testify-metric-panel]');
+    if (metricPanel) metricPanel.hidden = true;
+    updateMetricButtons(container);
+  }
+
+  function showMetricPanel(container, metric) {
+    if (!currentAnalysis) return;
+    activeMetric = metric;
+    var tabs = container.querySelectorAll('[data-testify-tab]');
+    for (var i = 0; i < tabs.length; i++) {
+      tabs[i].setAttribute('aria-selected', 'false');
+      tabs[i].setAttribute('tabindex', '0');
+    }
+    var panels = container.querySelectorAll('[data-testify-panel]');
+    for (var p = 0; p < panels.length; p++) {
+      panels[p].hidden = true;
+    }
+    var metricPanel = container.querySelector('[data-testify-metric-panel]');
+    if (!metricPanel) return;
+    metricPanel.innerHTML = renderMetricPanel(currentAnalysis);
+    metricPanel.hidden = false;
+    updateMetricButtons(container);
+  }
+
+  function activateMetric(container, metric) {
+    if (activeMetric === metric) {
+      activateTab(container, activeTabName || 'specs');
+      return;
+    }
+    metricSort = { key: 'name', direction: 'asc' };
+    showMetricPanel(container, metric);
+  }
+
+  function toggleMetricSort(container, key) {
+    if (!activeMetric) return;
+    if (metricSort.key === key) {
+      metricSort = {
+        key: key,
+        direction: metricSort.direction === 'asc' ? 'desc' : 'asc'
+      };
+    } else {
+      metricSort = { key: key, direction: 'asc' };
+    }
+    var metricPanel = container.querySelector('[data-testify-metric-panel]');
+    if (!metricPanel) return;
+    metricPanel.innerHTML = renderMetricPanel(currentAnalysis);
+    var button = metricPanel.querySelector('[data-testify-sort="' + key + '"]');
+    if (button) button.focus();
+  }
+
+  function closestDataElement(target, attribute, boundary) {
+    var node = target;
+    while (node && node !== boundary) {
+      if (node.getAttribute && node.getAttribute(attribute) !== null) return node;
+      node = node.parentNode;
+    }
+    return null;
+  }
+
+  function bindReportInteractions(container) {
+    if (container.getAttribute('data-testify-bound') === 'true') return;
+    container.setAttribute('data-testify-bound', 'true');
+    container.addEventListener('click', function (event) {
+      var tab = closestDataElement(event.target, 'data-testify-tab', container);
+      if (tab) {
+        activateTab(container, tab.getAttribute('data-testify-tab'));
+        return;
+      }
+      var metric = closestDataElement(event.target, 'data-testify-metric', container);
+      if (metric) {
+        activateMetric(container, metric.getAttribute('data-testify-metric'));
+        return;
+      }
+      var sort = closestDataElement(event.target, 'data-testify-sort', container);
+      if (sort) {
+        toggleMetricSort(container, sort.getAttribute('data-testify-sort'));
+      }
+    });
   }
 
   function renderReport(doneResult) {
     var container = document.getElementById('testify-report');
     if (!container) return;
     var analysis = analyze(doneResult);
+    currentAnalysis = analysis;
+    activeMetric = null;
+    metricSort = { key: 'name', direction: 'asc' };
     var summary = renderSummary(doneResult, analysis);
     var hasFailures = analysis.failures.length > 0;
     var initialTab = hasFailures ? 'failures' : 'specs';
@@ -1383,24 +1787,16 @@ export function getTestRunReportScript(): string {
       (hasFailures
         ? '<div class="testify-panel" data-testify-panel="failures" role="tabpanel" hidden>' + renderFailures(analysis) + '</div>'
         : '') +
-      '<div class="testify-panel" data-testify-panel="performance" role="tabpanel" hidden>' + renderPerformance(analysis) + '</div>';
+      '<div class="testify-panel" data-testify-panel="performance" role="tabpanel" hidden>' + renderPerformance(analysis) + '</div>' +
+      '<div class="testify-metric-panel" id="testify-metric-panel" data-testify-metric-panel hidden></div>';
 
     container.innerHTML = summary.html +
       '<div class="testify-toolbar">' + tabsHtml + '</div>' +
       panelsHtml;
     container.hidden = false;
 
-    var tabs = container.querySelectorAll('[data-testify-tab]');
-    var panels = container.querySelectorAll('[data-testify-panel]');
-    for (var i = 0; i < tabs.length; i++) {
-      var isActive = tabs[i].getAttribute('data-testify-tab') === initialTab;
-      tabs[i].setAttribute('aria-selected', isActive ? 'true' : 'false');
-      tabs[i].setAttribute('tabindex', isActive ? '0' : '-1');
-    }
-    for (var p = 0; p < panels.length; p++) {
-      panels[p].hidden = panels[p].getAttribute('data-testify-panel') !== initialTab;
-    }
     bindReportInteractions(container);
+    activateTab(container, initialTab);
   }
 
   function renderLive() {
