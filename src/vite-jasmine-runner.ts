@@ -35,21 +35,23 @@ import {
 } from './build-cache';
 import {
   RESULT_CACHE_VERSION,
+  createResultCacheGraph,
   createResultCacheSignature,
   getActiveResultCachePath,
   getLatestResultCachePath,
+  indexResultCacheGraph,
   isResultCacheEnabled,
+  isResultCacheSpecReusable,
   loadResultCache,
-  sameSourceHashes,
   saveResultCache,
   setResultCacheDisplayPath,
   type ResultCacheEntry,
+  type ResultCacheGraph,
   type ResultCacheReplayInput,
 } from './result-cache';
 import {
   buildDependencyGraph,
   computeAffectedSpecs,
-  computeSpecDependencies,
 } from './dependency-graph';
 import type { ExecutionResult, ExecutionSpecResult } from './execution-result';
 
@@ -74,7 +76,8 @@ export class ViteJasmineRunner extends EventEmitter {
     outDir: string;
     filePath: string;
     configSignature: string;
-    specs: Record<string, { crc32: string; dependencies: Record<string, string> }>;
+    graph: ResultCacheGraph;
+    specFiles: string[];
     outputNames: Record<string, string>;
     existingSpecs: Record<string, ResultCacheEntry>;
     preserveExistingSpecs: boolean;
@@ -222,12 +225,7 @@ export class ViteJasmineRunner extends EventEmitter {
     const specs: Record<string, ResultCacheEntry> = state.preserveExistingSpecs
       ? { ...state.existingSpecs }
       : {};
-    for (const file of Object.keys(state.specs)) {
-      if (!state.preserveExistingSpecs || Array.isArray(resultsByFile[file])) {
-        delete specs[file];
-      }
-    }
-    for (const [file, info] of Object.entries(state.specs)) {
+    for (const file of state.specFiles) {
       const specResults = resultsByFile[file];
       if (Array.isArray(specResults)) {
         let duration = 0;
@@ -248,8 +246,6 @@ export class ViteJasmineRunner extends EventEmitter {
           }
         }
         specs[file] = {
-          crc32: info.crc32,
-          dependencies: info.dependencies,
           duration: formatDurationWithUnit(duration),
           result,
           specResults,
@@ -262,6 +258,7 @@ export class ViteJasmineRunner extends EventEmitter {
       {
         version: RESULT_CACHE_VERSION,
         configSignature: state.configSignature,
+        graph: state.graph,
         specs,
       },
       state.filePath,
@@ -524,6 +521,7 @@ export class ViteJasmineRunner extends EventEmitter {
         norm(path.relative(process.cwd(), file)) || file;
 
       const entryFiles = [...srcFiles, ...specFiles];
+      const graphFiles = [...new Set([...srcFiles, ...discoveredSpecFiles])];
       const selectedSpecArtifacts = specFiles.map((file) =>
         this.fileDiscovery.getOutputName(file),
       );
@@ -569,7 +567,7 @@ export class ViteJasmineRunner extends EventEmitter {
       let dependencyGraph: Map<string, Set<string>> | null = null;
       const getDependencyGraph = () => {
         dependencyGraph ??= buildDependencyGraph(
-          entryFiles,
+          graphFiles,
           this.viteConfigBuilder.createPathAliases(),
         );
         return dependencyGraph;
@@ -603,15 +601,9 @@ export class ViteJasmineRunner extends EventEmitter {
         const manifestMatches =
           manifest !== null &&
           manifest.configSignature === resultConfigSignature;
-        const specDependencies = computeSpecDependencies(
-          specFiles,
-          entryFiles,
-          getDependencyGraph(),
-        );
         const reusable: ResultCacheReplayInput = {};
-        const specEntries: Record<string, { crc32: string; dependencies: Record<string, string> }> = {};
         const outputNames: Record<string, string> = {};
-        let reusedCount = 0;
+        const specFilesByRel: string[] = [];
         const sortedSpecs = [...specFiles].sort((a, b) => a.localeCompare(b));
         const specAbsSet = new Set(sortedSpecs.map((file) => norm(path.resolve(file))));
         const entryAbsSet = new Set(entryFiles.map((file) => norm(path.resolve(file))));
@@ -628,37 +620,61 @@ export class ViteJasmineRunner extends EventEmitter {
           : computeAffectedSpecs(
               changedSourceFiles,
               sortedSpecs,
-              entryFiles,
+              graphFiles,
               getDependencyGraph(),
             );
+        const currentGraph = createResultCacheGraph(
+          getDependencyGraph(),
+          displayPath,
+          (file) => {
+            const abs = norm(path.resolve(file));
+            return fileCrcs.get(abs) ?? (fs.existsSync(abs) ? hashFile(abs) : 'missing');
+          },
+        );
+        const currentGraphIndex = indexResultCacheGraph(currentGraph);
+        const cachedGraphIndex = manifestMatches
+          ? indexResultCacheGraph(manifest!.graph)
+          : null;
         for (const file of sortedSpecs) {
           const rel = displayPath(file);
           const abs = norm(path.resolve(file));
-          const crc32 = fileCrcs.get(abs) ?? (fs.existsSync(file) ? hashFile(file) : 'missing');
-          const depHashes: Record<string, string> = {};
-          const deps = [...(specDependencies.get(abs) ?? new Set<string>())]
-            .sort((a, b) => a.localeCompare(b));
-          for (const dep of deps) {
-            const depRel = displayPath(dep);
-            const depAbs = norm(path.resolve(dep));
-            depHashes[depRel] =
-              fileCrcs.get(depAbs) ??
-              (fs.existsSync(dep) ? hashFile(dep) : 'missing');
-          }
-          specEntries[rel] = { crc32, dependencies: depHashes };
+          specFilesByRel.push(rel);
           outputNames[rel] = this.fileDiscovery.getOutputName(file);
           const entry = manifestMatches ? manifest!.specs[rel] : undefined;
           const reusableEntry =
             !affectedSpecs.has(abs) &&
             entry &&
-            entry.crc32 === crc32 &&
             Array.isArray(entry.specResults) &&
-            sameSourceHashes(entry.dependencies, depHashes)
+            cachedGraphIndex !== null &&
+            isResultCacheSpecReusable(
+              currentGraph,
+              currentGraphIndex,
+              rel,
+              manifest!.graph,
+              cachedGraphIndex,
+            )
               ? entry
               : undefined;
           if (reusableEntry) {
             reusable[rel] = { specResults: reusableEntry.specResults };
-            reusedCount++;
+          }
+        }
+        const preserveExistingSpecs =
+          manifestMatches && !!(this.config.fileFilter || this.config.selector);
+        const existingSpecs: Record<string, ResultCacheEntry> = {};
+        if (preserveExistingSpecs && cachedGraphIndex !== null) {
+          for (const [rel, entry] of Object.entries(manifest!.specs)) {
+            if (
+              isResultCacheSpecReusable(
+                currentGraph,
+                currentGraphIndex,
+                rel,
+                manifest!.graph,
+                cachedGraphIndex,
+              )
+            ) {
+              existingSpecs[rel] = entry;
+            }
           }
         }
         const resultCacheFilePath = this.resultCachePath ?? getActiveResultCachePath(outDir);
@@ -668,11 +684,11 @@ export class ViteJasmineRunner extends EventEmitter {
           outDir,
           filePath: resultCacheFilePath,
           configSignature: resultConfigSignature,
-          specs: specEntries,
+          graph: currentGraph,
+          specFiles: specFilesByRel,
           outputNames,
-          existingSpecs: manifestMatches ? manifest!.specs : {},
-          preserveExistingSpecs:
-            manifestMatches && !!(this.config.fileFilter || this.config.selector),
+          existingSpecs,
+          preserveExistingSpecs,
         };
         this.browserCachedSpecResults = Object.values(reusable)
           .flatMap((entry) => entry.specResults);
