@@ -182,6 +182,28 @@ export function indexResultCacheGraph(graph: ResultCacheGraph): Map<string, Resu
   return new Map(Object.entries(graph));
 }
 
+/**
+ * True when every file in the stored graph still has the same content hash
+ * and all required current files are present. When that holds, the stored
+ * dependency edges are still valid and the expensive import graph parse can
+ * be skipped on a warm cache run.
+ */
+export function isResultCacheGraphCurrent(
+  graph: ResultCacheGraph,
+  requiredPaths: Iterable<string>,
+  hashOf: (cachePath: string) => string,
+): boolean {
+  const paths = new Set<string>();
+  for (const [cachePath, node] of Object.entries(graph)) {
+    if (hashOf(cachePath) !== node.hash) return false;
+    paths.add(cachePath);
+  }
+  for (const requiredPath of requiredPaths) {
+    if (!paths.has(requiredPath)) return false;
+  }
+  return true;
+}
+
 export function getResultCacheSpecHash(
   graph: ResultCacheGraph,
   graphIndex: Map<string, ResultCacheGraphNode>,

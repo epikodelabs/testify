@@ -5,7 +5,10 @@ import { norm, sanitizeTerminalText, formatDurationWithUnit } from './utils';
 import { glob } from 'glob';
 import { EventEmitter } from 'node:events';
 import { BrowserManager } from './browser-manager';
-import { FileDiscoveryService } from './file-discovery-service';
+import {
+  DISCOVERY_CACHE_FILE_NAME,
+  FileDiscoveryService,
+} from './file-discovery-service';
 import { HtmlGenerator } from './html-generator';
 import { TESTIFY_RUNTIME_FILE_NAME } from './browser-runtime-frame';
 import { HttpServerManager } from './http-server-manager';
@@ -42,6 +45,7 @@ import {
   getLatestResultCachePath,
   indexResultCacheGraph,
   isResultCacheEnabled,
+  isResultCacheGraphCurrent,
   isResultCacheSpecReusable,
   loadResultCache,
   saveResultCache,
@@ -85,6 +89,7 @@ export class ViteJasmineRunner extends EventEmitter {
   } | null = null;
   private resultCachePath: string | null = null;
   private browserCachedSpecResults: unknown[] = [];
+  private cachedBrowserRunResults: ResultCacheReplayInput | null = null;
   private coverageHost: CoverageHost;
   private hmrManager: HmrManager | null = null;
   private started = false;
@@ -195,6 +200,7 @@ export class ViteJasmineRunner extends EventEmitter {
     if (path.dirname(cacheFilePath) === outDir) {
       preservedEntries.add(path.basename(cacheFilePath));
     }
+    preservedEntries.add(DISCOVERY_CACHE_FILE_NAME);
 
     const latestResultCache = getLatestResultCachePath(outDir);
     if (latestResultCache && path.dirname(latestResultCache) === outDir) {
@@ -483,6 +489,7 @@ export class ViteJasmineRunner extends EventEmitter {
 
   async preprocess(): Promise<PreprocessResult> {
     await this.selectSpecFiles();
+    this.cachedBrowserRunResults = null;
     try {
       logger.preparationStep('DISCOVER', 'Discovering test files...');
       let { srcFiles, specFiles: discoveredSpecFiles } = await this.fileDiscovery.discoverSources();
@@ -616,26 +623,49 @@ export class ViteJasmineRunner extends EventEmitter {
         const changedSourceFiles = changedFiles
           .map((file) => norm(path.resolve(file)))
           .filter((file) => !specAbsSet.has(file));
+        const cachedGraph = manifestMatches ? manifest!.graph : null;
+        const cachedGraphIndex = cachedGraph
+          ? indexResultCacheGraph(cachedGraph)
+          : null;
+        const hashOfCachePath = (file: string) => {
+          const abs = norm(path.resolve(file));
+          return fileCrcs.get(abs) ?? (fs.existsSync(abs) ? hashFile(abs) : 'missing');
+        };
+        // A warm build cache means no source changed, so the stored graph
+        // only needs its file hashes checked; parsing every file again just
+        // to rebuild identical edges is pure startup cost.
+        const canReuseCachedGraph =
+          cacheHit &&
+          removedSources.length === 0 &&
+          changedSourceFiles.length === 0 &&
+          cachedGraph !== null &&
+          isResultCacheGraphCurrent(
+            cachedGraph,
+            graphFiles.map(displayPath),
+            hashOfCachePath,
+          );
+        const currentGraph =
+          canReuseCachedGraph && cachedGraph
+            ? cachedGraph
+            : createResultCacheGraph(
+                getDependencyGraph(),
+                displayPath,
+                hashOfCachePath,
+              );
+        const currentGraphIndex =
+          canReuseCachedGraph && cachedGraphIndex
+            ? cachedGraphIndex
+            : indexResultCacheGraph(currentGraph);
         const affectedSpecs = removedSources.length > 0
           ? new Set(specAbsSet)
-          : computeAffectedSpecs(
-              changedSourceFiles,
-              sortedSpecs,
-              graphFiles,
-              getDependencyGraph(),
-            );
-        const currentGraph = createResultCacheGraph(
-          getDependencyGraph(),
-          displayPath,
-          (file) => {
-            const abs = norm(path.resolve(file));
-            return fileCrcs.get(abs) ?? (fs.existsSync(abs) ? hashFile(abs) : 'missing');
-          },
-        );
-        const currentGraphIndex = indexResultCacheGraph(currentGraph);
-        const cachedGraphIndex = manifestMatches
-          ? indexResultCacheGraph(manifest!.graph)
-          : null;
+          : changedSourceFiles.length === 0
+            ? new Set<string>()
+            : computeAffectedSpecs(
+                changedSourceFiles,
+                sortedSpecs,
+                graphFiles,
+                getDependencyGraph(),
+              );
         for (const file of sortedSpecs) {
           const rel = displayPath(file);
           const abs = norm(path.resolve(file));
@@ -693,11 +723,19 @@ export class ViteJasmineRunner extends EventEmitter {
         };
         this.browserCachedSpecResults = Object.values(reusable)
           .flatMap((entry) => entry.specResults);
+        const allSelectedSpecsCached =
+          this.config.browser !== 'node' &&
+          !this.config.watch &&
+          !this.config.selector &&
+          sortedSpecs.length > 0 &&
+          Object.keys(reusable).length === sortedSpecs.length;
+        this.cachedBrowserRunResults = allSelectedSpecsCached ? reusable : null;
         this.nodeTestRunner.setResultCacheInput(reusable);
       } else {
         this.resultCacheState = null;
         this.resultCachePath = null;
         this.browserCachedSpecResults = [];
+        this.cachedBrowserRunResults = null;
         setResultCacheDisplayPath(null);
         this.nodeTestRunner.setResultCacheInput(undefined);
       }
@@ -1001,6 +1039,9 @@ export class ViteJasmineRunner extends EventEmitter {
         logger.flushPreparation();
         return EXIT_CODES.SUCCESS;
       }
+      if (this.cachedBrowserRunResults) {
+        return await this.runCachedBrowserMode();
+      }
       await this.prepareBrowser();
       this.assertActive();
     } catch (error) {
@@ -1235,6 +1276,96 @@ export class ViteJasmineRunner extends EventEmitter {
       await this.cleanup();
       return EXIT_CODES.INTERNAL_ERROR;
     }
+  }
+
+  private async runCachedBrowserMode(): Promise<number> {
+    const entries = this.cachedBrowserRunResults;
+    if (!entries) return EXIT_CODES.SUCCESS;
+    const suitesById = new Map<string, { suite: any; specs: Array<{ raw: any; catalog: any }> }>();
+    const orderedSpecs: any[] = [];
+    let failedSpecs = 0;
+    let incompleteSpecs = 0;
+    let cachedDurationMs = 0;
+
+    for (const [file, entry] of Object.entries(entries)) {
+      for (const raw of entry.specResults ?? []) {
+        const description = typeof raw.description === 'string' ? raw.description : '';
+        const fullName = typeof raw.fullName === 'string' && raw.fullName ? raw.fullName : description;
+        const rawSuiteId = typeof (raw as any).parentSuiteId === 'string' && (raw as any).parentSuiteId
+          ? (raw as any).parentSuiteId
+          : 'cached-suite';
+        const suiteId = `${file}::${rawSuiteId}`;
+        const specId = `${file}::${raw.id}`;
+        let group = suitesById.get(suiteId);
+        if (!group) {
+          const suiteFullName = description && fullName.endsWith(description) && fullName.length > description.length
+            ? fullName.slice(0, fullName.length - description.length).trim()
+            : '';
+          const suiteName = suiteFullName || norm(file);
+          group = {
+            suite: { id: suiteId, description: suiteName, fullName: suiteFullName || suiteName },
+            specs: [],
+          };
+          suitesById.set(suiteId, group);
+        }
+        const catalogSpec = {
+          id: specId,
+          description,
+          fullName,
+          suiteId,
+          file: norm(file),
+        };
+        orderedSpecs.push(catalogSpec);
+        group.specs.push({ raw, catalog: catalogSpec });
+        const status = raw.status === 'pending' ? 'skipped' : raw.status;
+        if (status === 'failed') failedSpecs++;
+        else if (status === 'incomplete') incompleteSpecs++;
+        if (typeof raw.duration === 'number' && Number.isFinite(raw.duration)) {
+          cachedDurationMs += raw.duration;
+        }
+      }
+    }
+
+    logger.preparationStep('CACHE', 'All selected specs are unchanged; replaying cached results', true);
+    logger.flushPreparation();
+
+    if (orderedSpecs.length === 0) {
+      await this.cleanup();
+      return EXIT_CODES.SUCCESS;
+    }
+
+    const reporter = this.consoleReporter;
+    reporter.setCatalog({
+      suites: [...suitesById.values()].map((group) => group.suite),
+      specs: orderedSpecs,
+    });
+    const jasmineEnv = this.config.jasmineConfig?.env ?? {};
+    reporter.jasmineStarted({
+      totalSpecsDefined: orderedSpecs.length,
+      order: { random: !!jasmineEnv.random, seed: jasmineEnv.seed ?? 0 },
+    });
+    for (const group of suitesById.values()) {
+      reporter.suiteStarted(group.suite);
+      for (const { raw, catalog } of group.specs) {
+        reporter.specStarted(catalog);
+        reporter.specDone({
+          ...raw,
+          id: catalog.id,
+          description: catalog.description,
+          fullName: catalog.fullName,
+          file: catalog.file,
+        });
+      }
+      reporter.suiteDone({ ...group.suite, failedExpectations: [] });
+    }
+    reporter.jasmineDone({
+      overallStatus: failedSpecs > 0 ? 'failed' : incompleteSpecs > 0 ? 'incomplete' : 'passed',
+      failedExpectations: [],
+      totalTime: cachedDurationMs,
+    });
+
+    await this.cleanup();
+    return failedSpecs > 0 ? EXIT_CODES.TEST_FAILURES : EXIT_CODES.SUCCESS;
   }
 
   private async runHeadlessNodeMode(): Promise<number> {

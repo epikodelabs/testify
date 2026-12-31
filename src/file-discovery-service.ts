@@ -3,12 +3,45 @@ import { parseSync, Visitor, type ESTree } from "vite";
 import { ViteJasmineConfig } from "./vite-jasmine-config";
 import { norm, splitTestFileName } from "./utils";
 import * as fs from 'node:fs/promises';
-import { existsSync, statSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import * as path from 'node:path';
 import { builtinModules } from 'node:module';
 import { createHash } from 'node:crypto';
 import { logger } from './logger';
 import { FileDiscoveryMessages } from './log-messages';
+import { hashBuffer } from './file-hash';
+import { getTestifyVersion } from './testify-version';
+
+export const DISCOVERY_CACHE_FILE_NAME = '.testify-discovery-cache.json';
+const BROWSER_INSPECTION_CACHE_VERSION = 1;
+
+interface BrowserInspectionCacheEntry {
+  crc32: string;
+  specifiers: string[];
+  unsupportedGlobals: boolean;
+}
+
+interface BrowserInspectionCacheFile {
+  version: number;
+  testifyVersion: string;
+  files: Record<string, BrowserInspectionCacheEntry>;
+}
+
+interface BrowserSourceInspection {
+  specifiers: Set<string>;
+  unsupportedGlobals: boolean;
+}
+
+export function getDiscoveryCachePath(outDir: string): string {
+  return path.join(outDir, DISCOVERY_CACHE_FILE_NAME);
+}
 
 const NODE_BUILTIN_SPECIFIERS = new Set(
   builtinModules.map((specifier) => specifier.replace(/^node:/, '')),
@@ -37,6 +70,117 @@ const BROWSER_UNSUPPORTED_PACKAGES = new Set([
  */
 export class FileDiscoveryService {
   constructor(private config: ViteJasmineConfig) {}
+
+  private browserInspectionCache: Map<string, BrowserInspectionCacheEntry> | null = null;
+  private browserInspectionCacheLoaded = false;
+  private browserInspectionCacheDirty = false;
+
+  private loadBrowserInspectionCache(): Map<string, BrowserInspectionCacheEntry> {
+    if (this.browserInspectionCacheLoaded) {
+      return this.browserInspectionCache!;
+    }
+    this.browserInspectionCacheLoaded = true;
+    const cache = new Map<string, BrowserInspectionCacheEntry>();
+    this.browserInspectionCache = cache;
+    if (
+      this.config.noCache ||
+      this.config.browser === 'node' ||
+      !this.config.outDir
+    ) {
+      return cache;
+    }
+
+    const cachePath = getDiscoveryCachePath(this.config.outDir);
+    if (!existsSync(cachePath)) return cache;
+    try {
+      const parsed = JSON.parse(readFileSync(cachePath, 'utf8')) as Partial<BrowserInspectionCacheFile>;
+      if (
+        !parsed ||
+        parsed.version !== BROWSER_INSPECTION_CACHE_VERSION ||
+        parsed.testifyVersion !== getTestifyVersion() ||
+        !parsed.files ||
+        typeof parsed.files !== 'object'
+      ) {
+        return cache;
+      }
+      for (const [file, entry] of Object.entries(parsed.files)) {
+        if (
+          !entry ||
+          typeof entry.crc32 !== 'string' ||
+          !Array.isArray(entry.specifiers) ||
+          !entry.specifiers.every((specifier) => typeof specifier === 'string') ||
+          typeof entry.unsupportedGlobals !== 'boolean'
+        ) {
+          cache.clear();
+          return cache;
+        }
+        cache.set(norm(file), entry);
+      }
+    } catch (error) {
+      logger.warn(
+        `Ignoring unreadable discovery cache: ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
+    return cache;
+  }
+
+  private saveBrowserInspectionCache(): void {
+    if (
+      !this.browserInspectionCacheDirty ||
+      this.config.noCache ||
+      this.config.browser === 'node' ||
+      !this.config.outDir ||
+      !this.browserInspectionCache
+    ) {
+      return;
+    }
+    if (this.browserInspectionCache.size === 0) return;
+    const cachePath = getDiscoveryCachePath(this.config.outDir);
+    const payload: BrowserInspectionCacheFile = {
+      version: BROWSER_INSPECTION_CACHE_VERSION,
+      testifyVersion: getTestifyVersion(),
+      files: Object.fromEntries(
+        [...this.browserInspectionCache.entries()].sort(([left], [right]) =>
+          left.localeCompare(right)
+        )
+      ),
+    };
+    try {
+      mkdirSync(path.dirname(cachePath), { recursive: true });
+      const tempPath = `${cachePath}.${process.pid}.tmp`;
+      writeFileSync(tempPath, JSON.stringify(payload, null, 2) + '\n', 'utf8');
+      renameSync(tempPath, cachePath);
+    } catch (error) {
+      logger.warn(
+        `Unable to write discovery cache: ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
+  }
+
+  private inspectBrowserSourceCached(
+    filePath: string,
+    source: string,
+  ): BrowserSourceInspection {
+    const normalizedPath = norm(path.resolve(filePath));
+    const crc32 = hashBuffer(source);
+    const cache = this.loadBrowserInspectionCache();
+    const cached = cache.get(normalizedPath);
+    if (cached && cached.crc32 === crc32) {
+      return {
+        specifiers: new Set(cached.specifiers),
+        unsupportedGlobals: cached.unsupportedGlobals,
+      };
+    }
+
+    const inspection = this.inspectBrowserSource(filePath, source);
+    cache.set(normalizedPath, {
+      crc32,
+      specifiers: [...inspection.specifiers],
+      unsupportedGlobals: inspection.unsupportedGlobals,
+    });
+    this.browserInspectionCacheDirty = true;
+    return inspection;
+  }
 
   private getSrcDirConfigs(): string[] {
     const srcDirs = Array.isArray(this.config.srcDirs) ? this.config.srcDirs : [this.config.srcDirs];
@@ -243,6 +387,7 @@ export class FileDiscoveryService {
       keptSrcFiles,
       keptSpecFiles,
     );
+    this.saveBrowserInspectionCache();
 
     return {
       srcFiles: keptSrcFiles,
@@ -277,7 +422,7 @@ export class FileDiscoveryService {
         continue;
       }
 
-      const { unsupportedGlobals, specifiers } = this.inspectBrowserSource(file, source);
+      const { unsupportedGlobals, specifiers } = this.inspectBrowserSourceCached(file, source);
       if (unsupportedGlobals) {
         return `${chain.join(' -> ')} (Node global in source)`;
       }
@@ -386,7 +531,7 @@ export class FileDiscoveryService {
       return true;
     }
 
-    const { unsupportedGlobals, specifiers } = this.inspectBrowserSource(filePath, source);
+    const { unsupportedGlobals, specifiers } = this.inspectBrowserSourceCached(filePath, source);
     if (unsupportedGlobals) return false;
 
     for (const specifier of specifiers) {

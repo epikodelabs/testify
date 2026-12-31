@@ -12,6 +12,7 @@ import {
   indexResultCacheGraph,
   isResultCacheEnabled,
   isResultCacheFileName,
+  isResultCacheGraphCurrent,
   isResultCacheSpecReusable,
   loadResultCache,
   saveResultCache,
@@ -260,5 +261,31 @@ describe('Result cache', () => {
       changedEdges.snapshot, changedEdges.index, 'src/a.spec.ts',
       cached.snapshot, cached.index,
     )).toBeFalse();
+  });
+
+  it('accepts a stored graph only when hashes and required files still match', () => {
+    const graph = {
+      'src/a.spec.ts': { hash: 'hash-a', dependencies: ['src/shared.ts'] },
+      'src/shared.ts': { hash: 'hash-shared', dependencies: [] },
+    };
+    const currentHashes: Record<string, string> = {
+      'src/a.spec.ts': 'hash-a',
+      'src/shared.ts': 'hash-shared',
+    };
+    const hashOf = (cachePath: string) => currentHashes[cachePath] ?? 'missing';
+
+    expect(isResultCacheGraphCurrent(
+      graph,
+      ['src/a.spec.ts', 'src/shared.ts'],
+      hashOf,
+    )).toBeTrue();
+    expect(isResultCacheGraphCurrent(
+      graph,
+      ['src/a.spec.ts', 'src/new.ts'],
+      hashOf,
+    )).toBeFalse();
+
+    currentHashes['src/shared.ts'] = 'hash-changed';
+    expect(isResultCacheGraphCurrent(graph, ['src/a.spec.ts'], hashOf)).toBeFalse();
   });
 });

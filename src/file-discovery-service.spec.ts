@@ -554,4 +554,40 @@ describe('FileDiscoveryService', () => {
     }
   });
 
+  it('reuses parsed browser inspections across runs until file content changes', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-discovery-cache-'));
+    try {
+      fs.mkdirSync(path.join(root, 'src'), { recursive: true });
+      fs.mkdirSync(path.join(root, 'tests'), { recursive: true });
+      const sourceFile = path.join(root, 'src', 'value.ts');
+      const specFile = path.join(root, 'tests', 'value.spec.ts');
+      fs.writeFileSync(sourceFile, 'export const value = 1;\n');
+      fs.writeFileSync(
+        specFile,
+        "import { value } from '../src/value';\ndescribe('value', () => { void value; });\n",
+      );
+      const config = createConfig(root, 'chrome');
+
+      const first = new FileDiscoveryService(config);
+      const firstResult = await first.discoverSources();
+      expect(firstResult.specFiles.map((file) => path.basename(file))).toEqual(['value.spec.ts']);
+      expect(firstResult.srcFiles.map((file) => path.basename(file))).toEqual(['value.ts']);
+      expect(fs.existsSync(path.join(root, 'dist', '.testify-discovery-cache.json'))).toBeTrue();
+
+      const second = new FileDiscoveryService(config);
+      const inspectSpy = spyOn(second as any, 'inspectBrowserSource').and.callThrough();
+      const secondResult = await second.discoverSources();
+      expect(secondResult).toEqual(firstResult);
+      expect(inspectSpy).not.toHaveBeenCalled();
+
+      fs.writeFileSync(specFile, "import fs from 'fs';\nvoid fs;\n");
+      const third = new FileDiscoveryService(config);
+      const thirdResult = await third.discoverSources();
+      expect(thirdResult.specFiles).toEqual([]);
+      expect(thirdResult.srcFiles.map((file) => path.basename(file))).toEqual(['value.ts']);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
 });
