@@ -8,7 +8,7 @@ import type { ExecutionSpecResult } from './execution-result';
 import type { ViteJasmineConfig } from './vite-jasmine-config';
 
 export const RESULT_CACHE_FILE_NAME = '.testify-result-cache.json';
-export const RESULT_CACHE_VERSION = 1;
+export const RESULT_CACHE_VERSION = 3;
 const RESULT_CACHE_FILE_PATTERN =
   /^\.testify-result-cache-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}-\d{3}\.json$/;
 
@@ -23,9 +23,22 @@ export function getResultCacheDisplayPath(): string | null {
   return norm(path.relative(process.cwd(), activeResultCachePath)) || activeResultCachePath;
 }
 
+/**
+ * Content-addressed snapshot of the local import graph.
+ *
+ * Every file is stored once, keyed by its project-relative path, with its
+ * content hash and direct dependency paths. Specs sharing a library closure
+ * therefore share the same graph entries instead of repeating a per-spec
+ * closure map, while the cache file stays readable for developers.
+ */
+export interface ResultCacheGraphNode {
+  hash: string;
+  dependencies: string[];
+}
+
+export type ResultCacheGraph = Record<string, ResultCacheGraphNode>;
+
 export interface ResultCacheEntry {
-  crc32: string;
-  dependencies: Record<string, string>;
   duration: string;
   result: string;
   specResults: ExecutionSpecResult[];
@@ -34,6 +47,7 @@ export interface ResultCacheEntry {
 export interface ResultCacheManifest {
   version: number;
   configSignature: string;
+  graph: ResultCacheGraph;
   specs: Record<string, ResultCacheEntry>;
 }
 
@@ -126,15 +140,138 @@ export function sameSourceHashes(
   return leftKeys.every((key) => left[key] === right[key]);
 }
 
+/**
+ * Build the deduplicated graph snapshot from the current dependency map.
+ * `toCachePath` converts graph paths to their stored relative form and
+ * `hashOf` returns the content hash for a graph path.
+ */
+export function createResultCacheGraph(
+  dependencyGraph: Map<string, Set<string>>,
+  toCachePath: (file: string) => string,
+  hashOf: (file: string) => string,
+): ResultCacheGraph {
+  const filesByPath = new Map<string, string>();
+  for (const [file, dependencies] of dependencyGraph) {
+    const cachePath = toCachePath(file);
+    if (!filesByPath.has(cachePath)) filesByPath.set(cachePath, file);
+    for (const dependency of dependencies) {
+      const dependencyPath = toCachePath(dependency);
+      if (!filesByPath.has(dependencyPath)) filesByPath.set(dependencyPath, dependency);
+    }
+  }
+
+  const paths = [...filesByPath.keys()].sort((left, right) => left.localeCompare(right));
+  const graph: ResultCacheGraph = {};
+  for (const cachePath of paths) {
+    const file = filesByPath.get(cachePath)!;
+    const dependencies = new Set<string>();
+    for (const dependency of dependencyGraph.get(file) ?? new Set<string>()) {
+      const dependencyPath = toCachePath(dependency);
+      if (filesByPath.has(dependencyPath)) dependencies.add(dependencyPath);
+    }
+    graph[cachePath] = {
+      hash: hashOf(file),
+      dependencies: [...dependencies].sort((left, right) => left.localeCompare(right)),
+    };
+  }
+
+  return graph;
+}
+
+export function indexResultCacheGraph(graph: ResultCacheGraph): Map<string, ResultCacheGraphNode> {
+  return new Map(Object.entries(graph));
+}
+
+export function getResultCacheSpecHash(
+  graph: ResultCacheGraph,
+  graphIndex: Map<string, ResultCacheGraphNode>,
+  specPath: string,
+): string | undefined {
+  return (graph[specPath] ?? graphIndex.get(specPath))?.hash;
+}
+
+/**
+ * Returns the stored `path -> hash` map for every transitive dependency of the
+ * spec (excluding the spec itself), or null when the spec is not in the graph.
+ */
+export function getResultCacheClosureHashes(
+  graph: ResultCacheGraph,
+  graphIndex: Map<string, ResultCacheGraphNode>,
+  specPath: string,
+): Record<string, string> | null {
+  if (!graph[specPath] && !graphIndex.has(specPath)) return null;
+  const seen = new Set<string>([specPath]);
+  const queue = [specPath];
+  const dependencies: Record<string, string> = {};
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    const node = graph[current] ?? graphIndex.get(current);
+    if (!node) return null;
+    if (current !== specPath) {
+      if (typeof node.hash !== 'string') return null;
+      dependencies[current] = node.hash;
+    }
+    for (const next of node.dependencies ?? []) {
+      const nextNode = graph[next] ?? graphIndex.get(next);
+      if (!nextNode) return null;
+      if (!seen.has(next)) {
+        seen.add(next);
+        queue.push(next);
+      }
+    }
+  }
+  return dependencies;
+}
+
+/**
+ * A cached spec result is reusable when the spec and its full transitive
+ * dependency closure resolve to the same files with the same content hashes
+ * in the current graph as in the cached graph snapshot.
+ */
+export function isResultCacheSpecReusable(
+  currentGraph: ResultCacheGraph,
+  currentIndex: Map<string, ResultCacheGraphNode>,
+  specPath: string,
+  cachedGraph: ResultCacheGraph,
+  cachedIndex: Map<string, ResultCacheGraphNode>,
+): boolean {
+  const currentSpecHash = getResultCacheSpecHash(currentGraph, currentIndex, specPath);
+  const cachedSpecHash = getResultCacheSpecHash(cachedGraph, cachedIndex, specPath);
+  if (currentSpecHash === undefined || currentSpecHash !== cachedSpecHash) return false;
+  const currentDependencies = getResultCacheClosureHashes(currentGraph, currentIndex, specPath);
+  const cachedDependencies = getResultCacheClosureHashes(cachedGraph, cachedIndex, specPath);
+  return (
+    currentDependencies !== null &&
+    cachedDependencies !== null &&
+    sameSourceHashes(cachedDependencies, currentDependencies)
+  );
+}
+
 function isValidEntry(entry: unknown): entry is ResultCacheEntry {
   if (!entry || typeof entry !== 'object') return false;
   const candidate = entry as Record<string, unknown>;
-  return (
-    typeof candidate.crc32 === 'string' &&
-    !!candidate.dependencies &&
-    typeof candidate.dependencies === 'object' &&
-    Array.isArray(candidate.specResults)
-  );
+  return Array.isArray(candidate.specResults);
+}
+
+function isValidResultCacheGraph(candidate: unknown): candidate is ResultCacheGraph {
+  if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return false;
+  const graph = candidate as Record<string, unknown>;
+  const paths = new Set(Object.keys(graph));
+  for (const path of paths) {
+    const node = graph[path];
+    if (!node || typeof node !== 'object' || Array.isArray(node)) return false;
+    const record = node as Record<string, unknown>;
+    if (typeof record.hash !== 'string') return false;
+    if (
+      !Array.isArray(record.dependencies) ||
+      !record.dependencies.every(
+        (dependency) => typeof dependency === 'string' && paths.has(dependency),
+      )
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function normalizeResultFilenames(result: ExecutionSpecResult): ExecutionSpecResult {
@@ -165,13 +302,8 @@ function serializeResultDuration(result: ExecutionSpecResult): ExecutionSpecResu
 function normalizeResultCacheManifest(manifest: ResultCacheManifest): ResultCacheManifest {
   const specs: Record<string, ResultCacheEntry> = {};
   for (const [file, entry] of Object.entries(manifest.specs)) {
-    const dependencies: Record<string, string> = {};
-    for (const [dependency, crc32] of Object.entries(entry.dependencies ?? {})) {
-      dependencies[norm(dependency)] = crc32;
-    }
     specs[norm(file)] = {
       ...entry,
-      dependencies,
       specResults: Array.isArray(entry.specResults)
         ? entry.specResults.map(normalizeResultFilenames)
         : entry.specResults,
@@ -179,6 +311,15 @@ function normalizeResultCacheManifest(manifest: ResultCacheManifest): ResultCach
   }
   return {
     ...manifest,
+    graph: Object.fromEntries(
+      Object.entries(manifest.graph).map(([file, node]) => [
+        norm(file),
+        {
+          hash: node.hash,
+          dependencies: node.dependencies.map(norm),
+        },
+      ]),
+    ),
     specs,
   };
 }
@@ -205,6 +346,7 @@ function isResultCacheManifest(candidate: unknown): candidate is ResultCacheMani
   return (
     manifest.version === RESULT_CACHE_VERSION &&
     typeof manifest.configSignature === 'string' &&
+    isValidResultCacheGraph(manifest.graph) &&
     !!manifest.specs &&
     typeof manifest.specs === 'object' &&
     Object.values(manifest.specs as Record<string, unknown>).every(isValidEntry)
@@ -228,7 +370,7 @@ export function saveResultCache(
     const tempPath = `${filePath}.${process.pid}.tmp`;
     fs.writeFileSync(
       tempPath,
-      JSON.stringify(normalized, null, 2),
+      JSON.stringify(normalized, null, 2) + '\n',
       'utf8'
     );
     fs.renameSync(tempPath, filePath);

@@ -1,4 +1,6 @@
 import util from 'node:util';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import jasmineCore from 'jasmine-core';
 import { logger } from './logger';
 import { visibleWidth, ANSI_FULL_REGEX, normalizeStackTrace, formatDurationWithUnit } from './utils';
@@ -53,7 +55,7 @@ export interface TestSpec {
   id: string;
   description: string;
   fullName: string;
-  status: 'passed' | 'failed' | 'pending' | 'incomplete' | 'skipped' | 'disabled' | 'running';
+  status: 'passed' | 'failed' | 'incomplete' | 'skipped' | 'excluded' | 'disabled' | 'running';
   duration?: number;
   failedExpectations?: any[];
   pendingReason?: string;
@@ -71,7 +73,7 @@ export interface TestSuite {
   status?: TestStatus;
 }
 
-export type TestStatus = 'passed' | 'failed' | 'pending' | 'skipped' | 'disabled' | 'running' | 'incomplete';
+export type TestStatus = 'passed' | 'failed' | 'skipped' | 'excluded' | 'disabled' | 'running' | 'incomplete';
 
 export interface ConsoleReporterOptions {
   showColors?: boolean;
@@ -89,7 +91,6 @@ export class ConsoleReporter {
   /** Suites whose afterAll failed; jasmine reports these only via suiteDone(). */
   private failedSuites: any[];
   private externalGlobalFailures: any[];
-  private pendingSpecs: any[];
   private skippedSpecs: any[];
   private startTime: number;
   private runStartedAt = '';
@@ -126,8 +127,7 @@ export class ConsoleReporter {
   private resultTableUnavailable = false;
   private runCompleted = false;
   private readonly usesDefaultPrint: boolean;
-  /** Counts captured by printSummary for the final status box recap. */
-  private summaryStats: { passed: number; failed: number; pending: number; totalTime: number } | null = null;
+  private logLinkReplacement: { visible: string; linked: string } | null = null;
   private rawSpecDoneResults: any[] = [];
 
   consumeSpecDoneResults(): any[] {
@@ -163,7 +163,6 @@ export class ConsoleReporter {
     this.globalFailures = [];
     this.failedSuites = [];
     this.externalGlobalFailures = [];
-    this.pendingSpecs = [];
     this.skippedSpecs = [];
     this.startTime = 0;
 
@@ -336,7 +335,7 @@ export class ConsoleReporter {
           specs: [],
           children: [],
           parent: undefined,
-          status: 'skipped' as const // default until executed
+          status: 'excluded' as const // default until executed
         };
         this.suiteById.set(suite.id, suite);
       });
@@ -350,7 +349,7 @@ export class ConsoleReporter {
           id: specConfig.id,
           description: specConfig.description ?? specConfig.id,
           fullName: specConfig.fullName ?? specConfig.id,
-          status: 'skipped' as const,
+          status: 'excluded' as const,
           file: specConfig.file,
         };
 
@@ -492,7 +491,6 @@ export class ConsoleReporter {
     this.failedSpecs = [];
     this.globalFailures = [];
     this.failedSuites = [];
-    this.pendingSpecs = [];
     this.skippedSpecs = [];
     this.rawSpecDoneResults = [];
     this.rootSuite = this.createRootSuite();
@@ -502,7 +500,7 @@ export class ConsoleReporter {
     this.interrupted = false;
     this.runCompleted = false;
     this.resultPanelLines = null;
-    this.summaryStats = null;
+    this.logLinkReplacement = null;
     this.completedSuiteIds = new Set();
     this.appendOnlyResultTable = false;
     this.appendedResultSuiteIds.clear();
@@ -605,9 +603,12 @@ export class ConsoleReporter {
 
     this.specCount++;
 
-    // Defensively handle both spec-level status and suite-level overallStatus
-    const status = result?.status ?? result?.overallStatus;
-    if (!status) return;
+    // Defensively handle both spec-level status and suite-level overallStatus.
+    // Jasmine's pending state and Testify's skipped state are the same thing:
+    // the spec was not run. Normalize it so no pending status leaks out.
+    const rawStatus = result?.status ?? result?.overallStatus;
+    if (!rawStatus) return;
+    const status = rawStatus === 'pending' ? 'skipped' : rawStatus;
 
     const spec = this.specById.get(result.id);
     if (spec) {
@@ -630,12 +631,10 @@ export class ConsoleReporter {
         this.failedSpecs.push(result);
         this.executableSpecCount++;
         break;
-      case 'pending':
-        this.pendingSpecs.push(result);
-        this.executableSpecCount++;
-        break;
       case 'skipped':
         this.skippedSpecs.push(result);
+        break;
+      case 'excluded':
         break;
       default:
         break;
@@ -708,11 +707,16 @@ export class ConsoleReporter {
 
     // Filter out stale specs (e.g., retried specs that later passed)
     const actualFailedSpecs = this.failedSpecs.filter(s => s.status === 'failed' || s.overallStatus === 'failed');
-    const actualPendingSpecs = this.pendingSpecs.filter(s => s.status === 'pending' || s.overallStatus === 'pending');
+    const actualSkippedSpecs = this.skippedSpecs.filter(s =>
+      s.status === 'skipped' ||
+      s.status === 'pending' ||
+      s.overallStatus === 'pending' ||
+      s.overallStatus === 'skipped'
+    );
 
     // Keep skipped specs ahead of failure details in the result table.
-    this.pendingSpecs = actualPendingSpecs;
-    if (this.pendingSpecs.length > 0) this.printSkippedSpecDetails();
+    this.skippedSpecs = actualSkippedSpecs;
+    if (this.skippedSpecs.length > 0) this.printSkippedSpecDetails();
 
     this.failedSpecs = actualFailedSpecs;
     if (this.failedSpecs.length > 0) this.printFailures();
@@ -735,10 +739,9 @@ export class ConsoleReporter {
       );
     }
 
-    this.printSummary(totalTime);
+    this.printSummary(totalTime, result?.overallStatus);
 
     this.flushResultPanel();
-    this.printFinalStatus(result?.overallStatus);
     this.runCompleted = true;
     this.removeInterruptHandler();
   }
@@ -818,22 +821,24 @@ export class ConsoleReporter {
       if (suite.specs.some(s => s.status === 'failed')) return 'failed';
       if (suite.specs.some(s => s.status === 'incomplete')) return 'incomplete';
       if (suite.specs.some(s => s.status === 'running')) return 'incomplete';
-      if (suite.specs.some(s => s.status === 'pending')) return 'pending';
-      if (suite.specs.every(s => s.status === 'skipped')) return 'skipped';
-      if (suite.specs.every(s => s.status === 'passed' || s.status === 'skipped')) return 'passed';
+      if (suite.specs.every(s => s.status === 'excluded' || s.status === 'skipped')) {
+        return suite.specs.some(s => s.status === 'skipped') ? 'skipped' : 'excluded';
+      }
+      if (suite.specs.every(s => s.status === 'passed' || s.status === 'excluded' || s.status === 'skipped')) return 'passed';
     }
-  
+
     // If no specs, check children
     if (suite.children.length > 0) {
       if (suite.children.some(c => this.determineSuiteStatusFromInternal(c) === 'failed')) return 'failed';
       if (suite.children.some(c => this.determineSuiteStatusFromInternal(c) === 'incomplete')) return 'incomplete';
-      if (suite.children.some(c => this.determineSuiteStatusFromInternal(c) === 'pending')) return 'pending';
-      if (suite.children.every(c => this.determineSuiteStatusFromInternal(c) === 'skipped')) return 'skipped';
-      if (suite.children.every(c => ['passed', 'skipped'].includes(this.determineSuiteStatusFromInternal(c)))) return 'passed';
+      if (suite.children.every(c => ['excluded', 'skipped'].includes(this.determineSuiteStatusFromInternal(c)))) {
+        return suite.children.some(c => this.determineSuiteStatusFromInternal(c) === 'skipped') ? 'skipped' : 'excluded';
+      }
+      if (suite.children.every(c => ['passed', 'excluded', 'skipped'].includes(this.determineSuiteStatusFromInternal(c)))) return 'passed';
     }
-  
-    // Default for empty suites or suites with only passed/skipped specs/children
-    return suite.specs.length > 0 || suite.children.length > 0 ? 'passed' : 'skipped';
+
+    // Default for empty suites or suites with only excluded specs/children
+    return suite.specs.length > 0 || suite.children.length > 0 ? 'passed' : 'excluded';
   }
 
   private setupInterruptHandler() {
@@ -984,7 +989,7 @@ export class ConsoleReporter {
       switch (spec.status) {
         case 'passed': return SYMBOLS.passed;
         case 'failed': return SYMBOLS.failed;
-        case 'pending': return SYMBOLS.pending;
+        case 'skipped': return SYMBOLS.pending;
         default: return '';
       }
     }
@@ -993,7 +998,7 @@ export class ConsoleReporter {
         return this.colored('brightGreen', SYMBOLS.passed);
       case 'failed':
         return this.colored('brightRed', SYMBOLS.failed);
-      case 'pending':
+      case 'skipped':
         return this.colored('brightYellow', SYMBOLS.pending);
       default:
         return '';
@@ -1053,7 +1058,7 @@ export class ConsoleReporter {
         this.getRunTone(),
         this.showColors,
       );
-      this.print(panel + '\n');
+      this.print(this.applyLogLink(panel) + '\n');
     }
     this.resultPanelLines = null;
   }
@@ -1232,17 +1237,17 @@ export class ConsoleReporter {
 
   private renderResultTableRow(line: string): string {
     const frame = renderTerminalPanel(' ', [line], 'green', this.showColors, true, this.resultTableColumns);
-    return frame.trimEnd().split('\n').slice(2, -1).join('\n');
+    return this.applyLogLink(frame.trimEnd().split('\n').slice(2, -1).join('\n'));
   }
 
   private writeResultProgress(prefix = ''): void {
     const total = this.orderedSpecs?.length || this.config?.totalSpecsDefined || 0;
     const percent = Math.round(this.specCount / Math.max(total, this.specCount, 1) * 100);
-    const passed = Math.max(0, this.executableSpecCount - this.failureCount - this.pendingSpecs.length);
+    const passed = Math.max(0, this.executableSpecCount - this.failureCount - this.skippedSpecs.length);
     const label = `${this.colored(['bold', 'white'], 'PROGRESS')} ${this.specCount}/${total || '?'}`;
     const counts = [this.colored('brightGreen', `${SYMBOLS.passed} ${passed}`)];
     if (this.failureCount) counts.push(this.colored('brightRed', `${SYMBOLS.failed} ${this.failureCount}`));
-    if (this.pendingSpecs.length) counts.push(this.colored('brightYellow', `${SYMBOLS.pending} ${this.pendingSpecs.length}`));
+    if (this.skippedSpecs.length) counts.push(this.colored('brightYellow', `${SYMBOLS.pending} ${this.skippedSpecs.length}`));
     const suffix = ` ${percent}%  ${counts.join('  ')}`;
     const width = panelContentWidth(this.resultTableColumns);
     const cells = Math.min(20, width - visibleWidth(label + suffix) - 1);
@@ -1309,17 +1314,17 @@ export class ConsoleReporter {
       ...this.getResultSuiteLines(),
       ...separatedTrailer,
     ];
-    return renderTerminalPanel(
+    return this.applyLogLink(renderTerminalPanel(
       'TEST RESULTS',
       lines,
       trailer.length > 0 ? this.getRunTone() : 'green',
-    );
+    ));
   }
 
   /** The interactive frame is itself a compact result signal. */
   private getRunTone(): 'green' | 'yellow' | 'red' {
     if (this.failureCount > 0 || this.globalFailures.length > 0) return 'red';
-    if (this.pendingSpecs.length > 0 || this.skippedSpecs.length > 0) return 'yellow';
+    if (this.skippedSpecs.length > 0) return 'yellow';
     return 'green';
   }
 
@@ -1378,8 +1383,8 @@ export class ConsoleReporter {
 
   private printSkippedSpecDetails() {
     const indent = ' '.repeat(PANEL_CONTINUATION_INDENT);
-    const lines = this.pendingSpecs.flatMap((spec, index) => [
-      this.colored('brightYellow', `${SYMBOLS.skip} ${index + 1}. ${spec.fullName}`),
+    const lines = this.skippedSpecs.flatMap((spec, index) => [
+      this.colored('brightYellow', `${SYMBOLS.pending} ${index + 1}. ${spec.fullName}`),
       this.colored('dim', indent + this.pendingReasonText(spec).replace(/\r\n?|\n/g, '\n' + indent)),
     ]);
     if (this.appendResultSection('SKIPPED SPECS', lines, 'yellow')) return;
@@ -1445,52 +1450,31 @@ export class ConsoleReporter {
     return 'passed';
   }
 
-  private printFinalStatus(jasmineOverallStatus?: string) {
-    if (this.computeOverallStatus(jasmineOverallStatus) !== 'incomplete') return;
-    this.print(`${this.colored('yellow', replacePlaceholders(ReporterMessages.testsIncomplete()))}\n`);
-    for (const line of this.finalStatusRecapLines()) {
-      this.print(`${line}\n`);
-    }
-  }
-
-  /** Counts + duration recap printed inside the final status box. */
-  private finalStatusRecapLines(): string[] {
-    const stats = this.summaryStats;
-    if (!stats) return [];
-
-    const counts: string[] = [];
-    if (stats.passed > 0) counts.push(`${stats.passed} passed`);
-    if (stats.failed > 0) counts.push(`${stats.failed} failed`);
-    if (stats.pending > 0) counts.push(`${stats.pending} skipped`);
-
-    return [
-      ...(counts.length > 0 ? [this.colored('white', counts.join(` ${this.separator} `))] : []),
-      this.colored('gray', `finished in ${formatDurationWithUnit(stats.totalTime * 1000)}`),
-    ];
-  }
-
   private calculateSuiteStatuses(suite: TestSuite): TestStatus {
     const childStatuses = suite.children.map(child => this.calculateSuiteStatuses(child));
 
     for (const spec of suite.specs) {
-      if (!spec.status) spec.status = 'skipped';
+      if (!spec.status) spec.status = 'excluded';
       else if (spec.status === 'running') spec.status = 'incomplete';
     }
 
     const specs = suite.specs;
     const failedCount = specs.filter(s => s.status === 'failed').length;
-    const pendingCount = specs.filter(s => s.status === 'pending').length;
-    const incompleteCount = specs.filter(s => s.status === 'incomplete' || s.status === 'running').length;
     const skippedCount = specs.filter(s => s.status === 'skipped').length;
+    const incompleteCount = specs.filter(s => s.status === 'incomplete' || s.status === 'running').length;
+    const allIgnored =
+      (specs.length === 0 || specs.every(s => s.status === 'excluded' || s.status === 'skipped')) &&
+      childStatuses.every(status => status === 'excluded' || status === 'skipped');
+    const anySkipped = skippedCount > 0 || childStatuses.includes('skipped');
 
     if (failedCount > 0 || childStatuses.includes('failed')) {
       suite.status = 'failed';
     } else if (incompleteCount > 0 || childStatuses.includes('incomplete')) {
       suite.status = 'incomplete';
-    } else if (pendingCount > 0 || childStatuses.includes('pending') || childStatuses.includes('running')) {
-      suite.status = 'pending';
-    } else if (skippedCount > 0) {
+    } else if (allIgnored && anySkipped) {
       suite.status = 'skipped';
+    } else if (allIgnored) {
+      suite.status = 'excluded';
     } else {
       suite.status = 'passed';
     }
@@ -1498,12 +1482,12 @@ export class ConsoleReporter {
     return suite.status;
   }
 
-  private getSuiteSymbol(status: 'failed' | 'pending' | 'skipped' | 'incomplete' | 'passed' | 'running'): { symbol: string; color: string } {
+  private getSuiteSymbol(status: 'failed' | 'skipped' | 'excluded' | 'incomplete' | 'passed' | 'running'): { symbol: string; color: string } {
     if (!this.showColors) {
       switch (status) {
         case 'failed': return { symbol: SYMBOLS.cross, color: 'brightRed' };
-        case 'pending': return { symbol: SYMBOLS.pending, color: 'brightYellow' };
-        case 'skipped': return { symbol: SYMBOLS.skip, color: 'gray' };
+        case 'skipped': return { symbol: SYMBOLS.pending, color: 'brightYellow' };
+        case 'excluded': return { symbol: SYMBOLS.skip, color: 'gray' };
         case 'incomplete': return { symbol: SYMBOLS.incomplete, color: 'cyan' };
         case 'passed': return { symbol: SYMBOLS.checked, color: 'brightGreen' };
         default: return { symbol: '?', color: 'white' };
@@ -1512,9 +1496,9 @@ export class ConsoleReporter {
     switch (status) {
       case 'failed':
         return { symbol: SYMBOLS.cross, color: 'brightRed' };
-      case 'pending':
-        return { symbol: SYMBOLS.pending, color: 'brightYellow' };
       case 'skipped':
+        return { symbol: SYMBOLS.pending, color: 'brightYellow' };
+      case 'excluded':
         return { symbol: SYMBOLS.skip, color: 'gray' };
       case 'incomplete':
         return { symbol: SYMBOLS.incomplete, color: 'cyan' };
@@ -1525,22 +1509,19 @@ export class ConsoleReporter {
     }
   }
 
-  private printSummary(totalTime: number) {
-    // Count specs by their actual status
+  private printSummary(totalTime: number, jasmineOverallStatus?: string) {
+    // Count executed specs by their actual status. Specs left in the
+    // unreported/excluded state come from suites Jasmine never ran (for
+    // example browser-only suites under xdescribe in Node mode); they are not
+    // part of this run's results and must not inflate the skipped count.
     let passed = 0;
     let failed = 0;
-    let pending = 0;
     let skipped = 0;
     let incomplete = 0;
     let disabled = 0;
     let notRun = 0;
-    const uncompletedSpecs: Array<{
-      fullName: string;
-      status: string;
-    }> = [];
 
-    // Iterate through all specs to get accurate counts
-    for (const [id, spec] of this.specById) {
+    for (const spec of this.specById.values()) {
       switch (spec.status) {
         case 'passed':
           passed++;
@@ -1548,45 +1529,33 @@ export class ConsoleReporter {
         case 'failed':
           failed++;
           break;
-        case 'pending':
-          pending++;
-          break;
         case 'skipped':
           skipped++;
-          uncompletedSpecs.push({ fullName: spec.fullName, status: 'skipped' });
           break;
         case 'incomplete':
-          incomplete++;
-          uncompletedSpecs.push({ fullName: spec.fullName, status: 'incomplete' });
-          break;
         case 'running':
           incomplete++;
-          uncompletedSpecs.push({ fullName: spec.fullName, status: 'incomplete' });
           break;
         case 'disabled':
           disabled++;
-          uncompletedSpecs.push({ fullName: spec.fullName, status: 'disabled' });
+          break;
+        case 'excluded':
           break;
         default:
-          // Specs that never got a status are "not run"
           notRun++;
-          uncompletedSpecs.push({ fullName: spec.fullName, status: 'not run' });
           break;
       }
     }
 
-    const totalSpecs = this.specById.size;
+    const totalSpecs = passed + failed + skipped + incomplete + disabled + notRun;
     const globalErrorCount = this.globalFailures.length;
-    const executed = passed + failed + pending;
+    const executed = passed + failed;
     const duration = formatDurationWithUnit(totalTime * 1000);
-    // The final status line prints right after this and reuses the counts.
-    this.summaryStats = { passed, failed, pending, totalTime };
-
 
     // Derived run statistics: share of green specs and execution throughput.
     const statsParts: string[] = [];
     if (totalSpecs > 0 && executed > 0) {
-      statsParts.push(`pass rate: ${Math.round((passed / totalSpecs) * 100)}%`);
+      statsParts.push(`pass rate: ${Math.round((passed / executed) * 100)}%`);
     }
     if (totalTime > 0 && executed > 0) {
       statsParts.push(`${(executed / totalTime).toFixed(1)} specs/s`);
@@ -1616,8 +1585,8 @@ export class ConsoleReporter {
     if (incomplete > 0)
       parts.push(this.colored('cyan', `${SYMBOLS.incomplete} Incomplete: ${incomplete}`));
 
-    if (pending + skipped > 0)
-      parts.push(this.colored(pending > 0 ? 'brightYellow' : 'gray', `${SYMBOLS.skip} Skipped: ${pending + skipped}`));
+    if (skipped > 0)
+      parts.push(this.colored('brightYellow', `${SYMBOLS.pending} Skipped: ${skipped}`));
 
     if (disabled > 0)
       parts.push(this.colored('gray', `${SYMBOLS.skip} Disabled: ${disabled}`));
@@ -1630,7 +1599,7 @@ export class ConsoleReporter {
       ...(failed > 0 ? [`${failed} failed`] : []),
       ...(globalErrorCount > 0 ? [`${globalErrorCount} global error${globalErrorCount === 1 ? '' : 's'}`] : []),
       ...(incomplete > 0 ? [`${incomplete} incomplete`] : []),
-      ...(pending + skipped > 0 ? [`${pending + skipped} skipped`] : []),
+      ...(skipped > 0 ? [`${skipped} skipped`] : []),
       ...(disabled > 0 ? [`${disabled} disabled`] : []),
       ...(notRun > 0 ? [`${notRun} not run`] : []),
       `finished in ${duration}`,
@@ -1639,27 +1608,45 @@ export class ConsoleReporter {
     // A run that persists nothing (global failures skip the result cache)
     // must not link the previous run's cache file as if it were this run's log.
     const logPath = this.hasGlobalFailures() ? null : getResultCacheDisplayPath();
+    let logLine: string | null = null;
+    this.logLinkReplacement = null;
+    if (logPath) {
+      const prefix = 'Log: ';
+      const rich = this.showColors && supportsColor();
+      const columns = getMaxWidth();
+      const contentBudget = rich
+        ? panelContentWidth(columns)
+        : Math.max(1, Math.max(24, columns) - 7);
+      const labelBudget = Math.max(1, contentBudget - visibleWidth(prefix));
+      const displayPath = this.fitLogDisplayPath(logPath, labelBudget);
+      logLine = this.colored('gray', `${prefix}${displayPath}`);
+      if (rich) {
+        const fileUrl = pathToFileURL(path.resolve(logPath)).href;
+        this.logLinkReplacement = {
+          visible: `${prefix}${displayPath}`,
+          linked: `${prefix}\x1b]8;;${fileUrl}\x1b\\${displayPath}\x1b]8;;\x1b\\`,
+        };
+      }
+    }
+
+    const incompleteRun = this.computeOverallStatus(jasmineOverallStatus) === 'incomplete';
     const summaryLines = [
+      ...(incompleteRun
+        ? [this.colored('yellow', replacePlaceholders(ReporterMessages.testsIncomplete()))]
+        : []),
       ...(statsParts.length > 0 ? [statsParts.join(`  ${this.separator}  `)] : []),
       this.colored('gray', completionRecap),
       ...(slowestLine ? [this.colored('gray', slowestLine)] : []),
-      ...(logPath ? [this.colored('gray', `Log: ${logPath}`)] : []),
-      ...uncompletedSpecs.map((spec) =>
-        this.colored(
-          'brightYellow',
-          `[${spec.status}] ${spec.fullName}`,
-        ),
-      ),
+      ...(logLine ? [logLine] : []),
     ];
     const hasUncompletedSpecs =
       incomplete > 0 ||
-      skipped > 0 ||
       disabled > 0 ||
       notRun > 0;
     const summaryTone =
       failed > 0 || globalErrorCount > 0
         ? 'red'
-        : pending > 0 || hasUncompletedSpecs
+        : skipped > 0 || hasUncompletedSpecs || incompleteRun
           ? 'yellow'
           : 'green';
 
@@ -1669,12 +1656,29 @@ export class ConsoleReporter {
       summaryTone,
     )) return;
 
-    this.print(renderTerminalPanel(
+    this.print(this.applyLogLink(renderTerminalPanel(
       'TEST SUMMARY',
       summaryLines,
       summaryTone,
       this.showColors,
-    ) + '\n');
+    )) + '\n');
+  }
+
+  private fitLogDisplayPath(logPath: string, maxWidth: number): string {
+    const width = Math.max(1, maxWidth);
+    if (visibleWidth(logPath) <= width) return logPath;
+    const base = path.basename(logPath);
+    if (visibleWidth(base) <= width) return base;
+    if (width <= 1) return '…';
+    const head = Math.ceil((width - 1) / 2);
+    const tail = Math.floor((width - 1) / 2);
+    return `${base.slice(0, head)}…${base.slice(base.length - tail)}`;
+  }
+
+  private applyLogLink(text: string): string {
+    const replacement = this.logLinkReplacement;
+    if (!replacement || !text.includes(replacement.visible)) return text;
+    return text.replace(replacement.visible, replacement.linked);
   }
 
   private colored(style: string | string[], text: string): string {
@@ -1853,10 +1857,10 @@ export class ConsoleReporter {
     const lines: string[] = [];
     const visit = (suite: TestSuite, depth: number) => {
       const status = suite.status ?? 'skipped';
-      const hasAttention = ['incomplete', 'skipped'].includes(status);
+      const hasAttention = status === 'incomplete';
       if (hasAttention) {
-        const tone = status === 'incomplete' ? 'cyan' : 'gray';
-        const label = status === 'incomplete' ? 'INCOMPLETE' : status.toUpperCase();
+        const tone = 'cyan';
+        const label = 'INCOMPLETE';
         const counts = suite.specs.length > 0
           ? ` ${this.separator} ${suite.specs.length} spec${suite.specs.length === 1 ? '' : 's'}`
           : '';
