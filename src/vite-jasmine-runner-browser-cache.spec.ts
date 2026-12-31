@@ -186,4 +186,90 @@ describe('ViteJasmineRunner browser result cache fast path', () => {
       fs.rmSync(directory, { recursive: true, force: true });
     }
   });
+
+  it('invalidates only specs whose dependency closure changed in the unified file cache', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-browser-cache-invalidate-'));
+    const previousCwd = process.cwd();
+    const srcDir = path.join(directory, 'src');
+    const outDir = path.join(directory, 'out');
+
+    spyOn(logger, 'error');
+    spyOn(logger, 'warn');
+    spyOn(logger, 'println');
+    spyOn(logger, 'printlnRaw');
+    spyOn(logger, 'preparationStep');
+    spyOn(logger, 'preparationComplete');
+    spyOn(logger, 'preparationStart');
+    spyOn(logger, 'preparationPlan');
+    spyOn(logger, 'preparationContextLabel');
+    spyOn(logger, 'flushPreparation');
+
+    try {
+      fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({ type: 'module' }));
+      fs.mkdirSync(srcDir);
+      const sharedFile = path.join(srcDir, 'shared.ts');
+      const otherFile = path.join(srcDir, 'other.ts');
+      fs.writeFileSync(sharedFile, 'export const value = 1;\n', 'utf8');
+      fs.writeFileSync(otherFile, 'export const other = 1;\n', 'utf8');
+      fs.writeFileSync(
+        path.join(srcDir, 'shared.spec.ts'),
+        "import { value } from './shared';\ndescribe('shared', () => { void value; });\n",
+        'utf8',
+      );
+      fs.writeFileSync(
+        path.join(srcDir, 'other.spec.ts'),
+        "import { other } from './other';\ndescribe('other', () => { void other; });\n",
+        'utf8',
+      );
+      process.chdir(directory);
+
+      const createRunner = () =>
+        new ViteJasmineRunner({
+          browser: 'chrome',
+          headless: true,
+          outDir,
+          srcDirs: [srcDir],
+          testDirs: [srcDir],
+          preserveOutputs: false,
+        } as any);
+
+      const seeded = createRunner();
+      await seeded.preprocess();
+      (seeded as any).persistCollectedResultCache({
+        'src/shared.spec.ts': [
+          {
+            id: 'spec0',
+            description: 'shared',
+            fullName: 'shared',
+            parentSuiteId: 'suite1',
+            status: 'passed',
+            duration: 2,
+            failedExpectations: [],
+          },
+        ],
+        'src/other.spec.ts': [
+          {
+            id: 'spec0',
+            description: 'other',
+            fullName: 'other',
+            parentSuiteId: 'suite1',
+            status: 'passed',
+            duration: 2,
+            failedExpectations: [],
+          },
+        ],
+      });
+
+      fs.writeFileSync(sharedFile, 'export const value = 2;\n', 'utf8');
+      const runner = createRunner();
+      await runner.preprocess();
+      expect((runner as any).cachedBrowserRunResults).toBeNull();
+      const cachedResults = (runner as any).browserCachedSpecResults as Array<{ description: string }>;
+      expect(cachedResults).toHaveSize(1);
+      expect(cachedResults[0].description).toBe('other');
+    } finally {
+      process.chdir(previousCwd);
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
 });

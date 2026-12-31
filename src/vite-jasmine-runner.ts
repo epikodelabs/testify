@@ -5,10 +5,7 @@ import { norm, sanitizeTerminalText, formatDurationWithUnit } from './utils';
 import { glob } from 'glob';
 import { EventEmitter } from 'node:events';
 import { BrowserManager } from './browser-manager';
-import {
-  DISCOVERY_CACHE_FILE_NAME,
-  FileDiscoveryService,
-} from './file-discovery-service';
+import { FileDiscoveryService } from './file-discovery-service';
 import { HtmlGenerator } from './html-generator';
 import { TESTIFY_RUNTIME_FILE_NAME } from './browser-runtime-frame';
 import { HttpServerManager } from './http-server-manager';
@@ -38,25 +35,29 @@ import {
   type BuildCacheFileEntry,
 } from './build-cache';
 import {
+  FILE_CACHE_FILE_NAME,
+  createEmptyFileCache,
+  loadFileCache,
+  saveFileCache,
+} from './file-cache';
+import {
   RESULT_CACHE_VERSION,
+  createResultCacheClosureHash,
   createResultCacheGraph,
   createResultCacheSignature,
   getActiveResultCachePath,
   getLatestResultCachePath,
   indexResultCacheGraph,
   isResultCacheEnabled,
-  isResultCacheGraphCurrent,
-  isResultCacheSpecReusable,
   loadResultCache,
   saveResultCache,
   setResultCacheDisplayPath,
   type ResultCacheEntry,
-  type ResultCacheGraph,
   type ResultCacheReplayInput,
 } from './result-cache';
 import {
   buildDependencyGraph,
-  computeAffectedSpecs,
+  buildDependencyGraphWithCache,
 } from './dependency-graph';
 import type { ExecutionResult, ExecutionSpecResult } from './execution-result';
 
@@ -81,7 +82,7 @@ export class ViteJasmineRunner extends EventEmitter {
     outDir: string;
     filePath: string;
     configSignature: string;
-    graph: ResultCacheGraph;
+    closureHashes: Record<string, string>;
     specFiles: string[];
     outputNames: Record<string, string>;
     existingSpecs: Record<string, ResultCacheEntry>;
@@ -200,7 +201,7 @@ export class ViteJasmineRunner extends EventEmitter {
     if (path.dirname(cacheFilePath) === outDir) {
       preservedEntries.add(path.basename(cacheFilePath));
     }
-    preservedEntries.add(DISCOVERY_CACHE_FILE_NAME);
+    preservedEntries.add(FILE_CACHE_FILE_NAME);
 
     const latestResultCache = getLatestResultCachePath(outDir);
     if (latestResultCache && path.dirname(latestResultCache) === outDir) {
@@ -255,6 +256,7 @@ export class ViteJasmineRunner extends EventEmitter {
         specs[file] = {
           duration: formatDurationWithUnit(duration),
           result,
+          closureHash: state.closureHashes[file] ?? '',
           specResults,
         };
       }
@@ -265,7 +267,6 @@ export class ViteJasmineRunner extends EventEmitter {
       {
         version: RESULT_CACHE_VERSION,
         configSignature: state.configSignature,
-        graph: state.graph,
         specs,
       },
       state.filePath,
@@ -572,15 +573,6 @@ export class ViteJasmineRunner extends EventEmitter {
         else changedFiles.push(file);
       }
 
-      let dependencyGraph: Map<string, Set<string>> | null = null;
-      const getDependencyGraph = () => {
-        dependencyGraph ??= buildDependencyGraph(
-          graphFiles,
-          this.viteConfigBuilder.createPathAliases(),
-        );
-        return dependencyGraph;
-      };
-
       if (cacheUsable && changedFiles.length > 0 && unchangedFiles.length > 0) {
         const entryAbsSet = new Set(entryFiles.map((file) => norm(path.resolve(file))));
         const hasRemovedFile = Object.keys(cachedManifest!.files).some(
@@ -613,77 +605,51 @@ export class ViteJasmineRunner extends EventEmitter {
         const outputNames: Record<string, string> = {};
         const specFilesByRel: string[] = [];
         const sortedSpecs = [...specFiles].sort((a, b) => a.localeCompare(b));
-        const specAbsSet = new Set(sortedSpecs.map((file) => norm(path.resolve(file))));
-        const entryAbsSet = new Set(entryFiles.map((file) => norm(path.resolve(file))));
-        const removedSources = cachedManifest
-          ? Object.keys(cachedManifest.files).filter((file) =>
-              !entryAbsSet.has(file) &&
-              !/\.(?:spec|test)\.[^/\\]+$/i.test(path.basename(file)))
-          : [];
-        const changedSourceFiles = changedFiles
-          .map((file) => norm(path.resolve(file)))
-          .filter((file) => !specAbsSet.has(file));
-        const cachedGraph = manifestMatches ? manifest!.graph : null;
-        const cachedGraphIndex = cachedGraph
-          ? indexResultCacheGraph(cachedGraph)
-          : null;
-        const hashOfCachePath = (file: string) => {
+        const hashOf = (file: string) => {
           const abs = norm(path.resolve(file));
           return fileCrcs.get(abs) ?? (fs.existsSync(abs) ? hashFile(abs) : 'missing');
         };
-        // A warm build cache means no source changed, so the stored graph
-        // only needs its file hashes checked; parsing every file again just
-        // to rebuild identical edges is pure startup cost.
-        const canReuseCachedGraph =
-          cacheHit &&
-          removedSources.length === 0 &&
-          changedSourceFiles.length === 0 &&
-          cachedGraph !== null &&
-          isResultCacheGraphCurrent(
-            cachedGraph,
-            graphFiles.map(displayPath),
-            hashOfCachePath,
-          );
-        const currentGraph =
-          canReuseCachedGraph && cachedGraph
-            ? cachedGraph
-            : createResultCacheGraph(
-                getDependencyGraph(),
-                displayPath,
-                hashOfCachePath,
-              );
-        const currentGraphIndex =
-          canReuseCachedGraph && cachedGraphIndex
-            ? cachedGraphIndex
-            : indexResultCacheGraph(currentGraph);
-        const affectedSpecs = removedSources.length > 0
-          ? new Set(specAbsSet)
-          : changedSourceFiles.length === 0
-            ? new Set<string>()
-            : computeAffectedSpecs(
-                changedSourceFiles,
-                sortedSpecs,
-                graphFiles,
-                getDependencyGraph(),
-              );
+        const fileCache = loadFileCache(outDir) ?? createEmptyFileCache();
+        const pathAliases = this.viteConfigBuilder.createPathAliases();
+        let fileCacheChanged = false;
+        let dependencyGraph: Map<string, Set<string>> | null = null;
+        const getDependencyGraph = () => {
+          if (!dependencyGraph) {
+            const built = buildDependencyGraphWithCache(
+              graphFiles,
+              pathAliases,
+              fileCache,
+              { hashOf },
+            );
+            dependencyGraph = built.graph;
+            fileCacheChanged = fileCacheChanged || built.changed;
+          }
+          return dependencyGraph;
+        };
+        const currentGraph = createResultCacheGraph(
+          getDependencyGraph(),
+          displayPath,
+          hashOf,
+        );
+        const currentGraphIndex = indexResultCacheGraph(currentGraph);
+        if (fileCacheChanged) saveFileCache(outDir, fileCache);
+        const closureHashes: Record<string, string> = {};
         for (const file of sortedSpecs) {
           const rel = displayPath(file);
-          const abs = norm(path.resolve(file));
           specFilesByRel.push(rel);
           outputNames[rel] = this.fileDiscovery.getOutputName(file);
+          const closureHash = createResultCacheClosureHash(
+            currentGraph,
+            currentGraphIndex,
+            rel,
+          );
+          if (closureHash !== undefined) closureHashes[rel] = closureHash;
           const entry = manifestMatches ? manifest!.specs[rel] : undefined;
           const reusableEntry =
-            !affectedSpecs.has(abs) &&
+            closureHash !== undefined &&
             entry &&
-            Array.isArray(entry.specResults) &&
-            cachedGraphIndex !== null &&
-            isResultCacheSpecReusable(
-              currentGraph,
-              currentGraphIndex,
-              rel,
-              manifest!.graph,
-              cachedGraphIndex,
-            )
+            entry.closureHash === closureHash &&
+            Array.isArray(entry.specResults)
               ? entry
               : undefined;
           if (reusableEntry) {
@@ -693,17 +659,14 @@ export class ViteJasmineRunner extends EventEmitter {
         const preserveExistingSpecs =
           manifestMatches && !!(this.config.fileFilter || this.config.selector);
         const existingSpecs: Record<string, ResultCacheEntry> = {};
-        if (preserveExistingSpecs && cachedGraphIndex !== null) {
+        if (preserveExistingSpecs) {
           for (const [rel, entry] of Object.entries(manifest!.specs)) {
-            if (
-              isResultCacheSpecReusable(
-                currentGraph,
-                currentGraphIndex,
-                rel,
-                manifest!.graph,
-                cachedGraphIndex,
-              )
-            ) {
+            const closureHash = createResultCacheClosureHash(
+              currentGraph,
+              currentGraphIndex,
+              rel,
+            );
+            if (closureHash !== undefined && entry.closureHash === closureHash) {
               existingSpecs[rel] = entry;
             }
           }
@@ -715,7 +678,7 @@ export class ViteJasmineRunner extends EventEmitter {
           outDir,
           filePath: resultCacheFilePath,
           configSignature: resultConfigSignature,
-          graph: currentGraph,
+          closureHashes,
           specFiles: specFilesByRel,
           outputNames,
           existingSpecs,

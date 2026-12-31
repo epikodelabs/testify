@@ -3,9 +3,11 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   buildDependencyGraph,
+  buildDependencyGraphWithCache,
   computeAffectedSpecs,
   computeSpecDependencies,
 } from './dependency-graph';
+import { cachePathForFile, createEmptyFileCache } from './file-cache';
 import { norm } from './utils';
 
 describe('Dependency graph', () => {
@@ -116,6 +118,82 @@ describe('Dependency graph', () => {
       expect(affected.has(norm(transitiveSpec))).toBeTrue();
       expect(affected.has(norm(dependencySpec))).toBeTrue();
       expect(affected.has(norm(unaffectedSpec))).toBeFalse();
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('reuses cached specifiers and refreshes cached dependency edges', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-dependency-cache-'));
+    try {
+      const specPath = path.join(root, 'sample.spec.ts');
+      const sharedPath = path.join(root, 'shared.ts');
+      fs.writeFileSync(sharedPath, 'export const shared = 1;\n');
+      fs.writeFileSync(
+        specPath,
+        'import { shared } from "./shared";\nvoid shared;\n',
+      );
+      const cache = createEmptyFileCache();
+      const specKey = cachePathForFile(specPath);
+      const sharedKey = cachePathForFile(sharedPath);
+
+      const first = buildDependencyGraphWithCache([specPath], {}, cache);
+      expect(first.changed).toBeTrue();
+      expect(first.graph.get(norm(specPath))?.has(norm(sharedPath))).toBeTrue();
+      expect(cache.files[specKey].specifiers).toEqual(['./shared']);
+      expect(cache.files[specKey].dependencies).toEqual([sharedKey]);
+      expect(cache.files[sharedKey].dependencies).toEqual([]);
+
+      const second = buildDependencyGraphWithCache([specPath], {}, cache);
+      expect(second.changed).toBeFalse();
+      expect(second.graph.get(norm(specPath))?.has(norm(sharedPath))).toBeTrue();
+
+      const previousHash = cache.files[sharedKey].hash;
+      fs.writeFileSync(sharedPath, 'export const shared = 2;\n');
+      const third = buildDependencyGraphWithCache([specPath], {}, cache);
+      expect(third.changed).toBeTrue();
+      expect(cache.files[sharedKey].hash).not.toBe(previousHash);
+      expect(third.graph.get(norm(specPath))?.has(norm(sharedPath))).toBeTrue();
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('re-resolves cached specifiers when path aliases change', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-dependency-cache-alias-'));
+    try {
+      const specPath = path.join(root, 'alias.spec.ts');
+      const libDir = path.join(root, 'lib');
+      const valuePath = path.join(libDir, 'value.ts');
+      fs.mkdirSync(libDir, { recursive: true });
+      fs.writeFileSync(valuePath, 'export const value = 1;\n');
+      fs.writeFileSync(
+        specPath,
+        'import { value } from "@app/value";\nvoid value;\n',
+      );
+      const cache = createEmptyFileCache();
+      const specKey = cachePathForFile(specPath);
+      const valueKey = cachePathForFile(valuePath);
+
+      const withoutAlias = buildDependencyGraphWithCache([specPath], {}, cache);
+      expect(withoutAlias.graph.get(norm(specPath))?.has(norm(valuePath))).toBeFalse();
+      expect(cache.files[specKey].dependencies).toEqual([]);
+
+      const withAlias = buildDependencyGraphWithCache(
+        [specPath],
+        { '@app': libDir },
+        cache,
+      );
+      expect(withAlias.changed).toBeTrue();
+      expect(withAlias.graph.get(norm(specPath))?.has(norm(valuePath))).toBeTrue();
+      expect(cache.files[specKey].dependencies).toEqual([valueKey]);
+
+      const again = buildDependencyGraphWithCache(
+        [specPath],
+        { '@app': libDir },
+        cache,
+      );
+      expect(again.changed).toBeFalse();
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
