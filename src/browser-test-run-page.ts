@@ -1062,6 +1062,7 @@ export function getTestRunReportScript(): string {
   var finished = false;
   var liveSpec = null;
   var liveFrame = null;
+  var liveActiveTab = null;
   var activeMetric = null;
   var activeTabName = null;
   var metricSort = { key: 'name', direction: 'asc' };
@@ -1411,6 +1412,17 @@ export function getTestRunReportScript(): string {
         if (activeMetric === 'pending' && result.pendingReason) {
           notes.push('<p class="testify-metric__note">' + htmlEscape(result.pendingReason) + '</p>');
         }
+        if (activeMetric === 'failed') {
+          var failedExpectations = Array.isArray(result.failedExpectations) ? result.failedExpectations : [];
+          for (var e = 0; e < failedExpectations.length; e++) {
+            var expectation = failedExpectations[e] || {};
+            var failureMessage = expectation.message ? expectation.message : 'Spec failed without a message.';
+            notes.push('<div class="testify-failure__message">' + htmlEscape(failureMessage) + '</div>');
+            if (expectation.stack) {
+              notes.push('<details class="testify-failure__stack"><summary>' + CHEVRON + 'Stack trace</summary><pre>' + htmlEscape(expectation.stack) + '</pre></details>');
+            }
+          }
+        }
         return {
           sortValues: {
             name: result.fullName || entry.path.join(' › ') || result.description || '',
@@ -1436,6 +1448,14 @@ export function getTestRunReportScript(): string {
           '<thead><tr>' + headCells + '</tr></thead>' +
           '<tbody>' + sortedRows.map(function (row) { return row.html; }).join('') + '</tbody>' +
         '</table>';
+    if (activeMetric === 'failed') {
+      var extraFailures = analysis.failures.filter(function (failure) {
+        return failure.path === 'Suite teardown' || failure.path === 'Run';
+      });
+      if (extraFailures.length > 0) {
+        body += renderFailures({ failures: extraFailures });
+      }
+    }
 
     return '<div class="testify-metric-panel__head">' +
         '<h2 class="testify-metric-panel__title">' + htmlEscape(title) + '</h2>' +
@@ -1559,6 +1579,50 @@ export function getTestRunReportScript(): string {
     }
     flushDirect();
     return htmlParts.join('');
+  }
+
+  function collectLiveFailures() {
+    var failures = [];
+    function visit(node, suitePath) {
+      for (var i = 0; i < node.children.length; i++) {
+        var child = node.children[i];
+        if (child.type === 'suite') {
+          var childPath = suitePath.concat([child.result.description]);
+          var suiteFailures = Array.isArray(child.result.failedExpectations)
+            ? child.result.failedExpectations
+            : [];
+          if (child.result.status === 'failed') {
+            failures.push({
+              path: 'Suite teardown',
+              title: childPath.join(' › '),
+              expectations: suiteFailures.length > 0 ? suiteFailures : [{ message: 'Suite failed without a failure message.' }],
+              href: null,
+              duration: null
+            });
+          }
+          visit(child, childPath);
+        } else if (child.type === 'spec') {
+          var result = child.result;
+          if (normalizeStatus(result.status) === 'failed') {
+            var expectations = Array.isArray(result.failedExpectations) ? result.failedExpectations : [];
+            failures.push({
+              path: suitePath.join(' › ') || 'Spec failure',
+              title: result.description,
+              expectations: expectations.length > 0 ? expectations : [{ message: 'Spec failed without a failure message.' }],
+              href: null,
+              duration: result.duration
+            });
+          }
+        }
+      }
+    }
+    visit(root, []);
+    return failures;
+  }
+
+  function renderLiveFailures(failures) {
+    if (!failures || failures.length === 0) return '';
+    return renderFailures({ failures: failures });
   }
 
   function renderSpecList(analysis) {
@@ -1749,7 +1813,9 @@ export function getTestRunReportScript(): string {
     container.addEventListener('click', function (event) {
       var tab = closestDataElement(event.target, 'data-testify-tab', container);
       if (tab) {
-        activateTab(container, tab.getAttribute('data-testify-tab'));
+        var tabName = tab.getAttribute('data-testify-tab');
+        if (!finished) liveActiveTab = tabName;
+        activateTab(container, tabName);
         return;
       }
       var metric = closestDataElement(event.target, 'data-testify-metric', container);
@@ -1764,29 +1830,22 @@ export function getTestRunReportScript(): string {
     });
   }
 
-  function renderReport(doneResult) {
+  function renderReport(doneResult, preferredTab) {
     var container = document.getElementById('testify-report');
     if (!container) return;
     var analysis = analyze(doneResult);
     currentAnalysis = analysis;
     activeMetric = null;
+    activeTabName = 'specs';
     metricSort = { key: 'name', direction: 'asc' };
     var summary = renderSummary(doneResult, analysis);
-    var hasFailures = analysis.failures.length > 0;
-    var initialTab = hasFailures ? 'failures' : 'specs';
 
     var tabsHtml = '<nav class="testify-tabs" role="tablist" aria-label="Report views">' +
       '<button type="button" class="testify-tab" role="tab" data-testify-tab="specs" aria-selected="false" tabindex="-1">Spec list <span class="testify-tab__count">' + analysis.counts.total + '</span></button>' +
-      (hasFailures
-        ? '<button type="button" class="testify-tab testify-tab--failures" role="tab" data-testify-tab="failures" aria-selected="false" tabindex="-1">Failures <span class="testify-tab__count">' + analysis.failures.length + '</span></button>'
-        : '') +
       '<button type="button" class="testify-tab" role="tab" data-testify-tab="performance" aria-selected="false" tabindex="-1">Performance <span class="testify-tab__count">' + analysis.specs.length + '</span></button>' +
     '</nav>';
 
     var panelsHtml = '<div class="testify-panel" data-testify-panel="specs" role="tabpanel">' + renderSpecList(analysis) + '</div>' +
-      (hasFailures
-        ? '<div class="testify-panel" data-testify-panel="failures" role="tabpanel" hidden>' + renderFailures(analysis) + '</div>'
-        : '') +
       '<div class="testify-panel" data-testify-panel="performance" role="tabpanel" hidden>' + renderPerformance(analysis) + '</div>' +
       '<div class="testify-metric-panel" id="testify-metric-panel" data-testify-metric-panel hidden></div>';
 
@@ -1796,7 +1855,11 @@ export function getTestRunReportScript(): string {
     container.hidden = false;
 
     bindReportInteractions(container);
-    activateTab(container, initialTab);
+    if (preferredTab === 'specs') {
+      activateTab(container, 'specs');
+    } else {
+      showMetricPanel(container, 'failed');
+    }
   }
 
   function renderLive() {
@@ -1805,6 +1868,17 @@ export function getTestRunReportScript(): string {
     if (!container) return;
     var percent = totalDefined > 0 ? Math.min(100, (executed / totalDefined) * 100) : 0;
     var suitesHtml = renderLiveSuites(liveSpec);
+    var liveSuitesHtml = suitesHtml ? '<div class="testify-live-suites">' + suitesHtml + '</div>' : '';
+    var failures = collectLiveFailures();
+    var activeTab = liveActiveTab === 'specs' ? 'specs' : 'failures';
+    var toolbarHtml = '<div class="testify-toolbar"><nav class="testify-tabs" role="tablist" aria-label="Report views">' +
+      '<button type="button" class="testify-tab" role="tab" data-testify-tab="specs" aria-selected="false" tabindex="-1">Spec list <span class="testify-tab__count">' + totalDefined + '</span></button>' +
+      '<button type="button" class="testify-tab testify-tab--failures" role="tab" data-testify-tab="failures" aria-selected="false" tabindex="-1">Failed specs <span class="testify-tab__count">' + failures.length + '</span></button>' +
+    '</nav></div>';
+    var panelsHtml = '<div class="testify-panel" data-testify-panel="specs" role="tabpanel" hidden>' + liveSuitesHtml + '</div>' +
+      '<div class="testify-panel" data-testify-panel="failures" role="tabpanel" hidden>' +
+        (failures.length > 0 ? renderLiveFailures(failures) : '<div class="testify-empty">No failed specs yet.</div>') +
+      '</div>';
     container.innerHTML = '<div class="testify-running" role="status" aria-live="polite">' +
       '<div class="testify-running__row">' +
         '<p class="testify-running__title">Running specs…</p>' +
@@ -1812,8 +1886,11 @@ export function getTestRunReportScript(): string {
       '</div>' +
       '<div class="testify-running__track" aria-hidden="true"><span class="testify-running__fill" style="width:' + percent.toFixed(1) + '%"></span></div>' +
     '</div>' +
-    (suitesHtml ? '<div class="testify-live-suites">' + suitesHtml + '</div>' : '');
+    toolbarHtml +
+    panelsHtml;
     container.hidden = false;
+    bindReportInteractions(container);
+    activateTab(container, activeTab);
   }
 
   function scheduleLiveRender() {
@@ -1844,6 +1921,7 @@ export function getTestRunReportScript(): string {
       totalDefined = result && typeof result.totalSpecsDefined === 'number' ? result.totalSpecsDefined : 0;
       executed = 0;
       liveSpec = null;
+      liveActiveTab = 'failures';
       markRunning();
     },
     suiteStarted: function (result) {
@@ -1888,10 +1966,12 @@ export function getTestRunReportScript(): string {
       scheduleLiveRender();
     },
     jasmineDone: function (result) {
+      var selectedTab = liveActiveTab;
       finished = true;
       liveFrame = null;
       liveSpec = null;
-      renderReport(result || {});
+      renderReport(result || {}, selectedTab);
+      liveActiveTab = null;
     }
   });
 })();`;

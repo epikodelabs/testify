@@ -18,6 +18,15 @@ describe('Browser test run page report', () => {
     expect(
       () => new Function(script), // NOSONAR - test evaluates generated browser script
     ).not.toThrow();
+    expect(script).toContain('collectLiveFailures');
+    expect(script).toContain('renderLiveFailures');
+    expect(script).toContain('liveActiveTab');
+    expect(script).toContain('Failed specs');
+    expect(script).toContain('No failed specs yet.');
+    expect(script).toContain('function renderReport(doneResult, preferredTab)');
+    expect(script).toContain("showMetricPanel(container, 'failed')");
+    expect(script).toContain("var activeTab = liveActiveTab === 'specs' ? 'specs' : 'failures';");
+    expect(script).toContain('data-testify-tab="failures"');
     expect(script).toContain('data-testify-metric="');
     expect(script).toContain('data-testify-metric-panel');
     expect(script).toContain('data-testify-sort="');
