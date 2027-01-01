@@ -1244,11 +1244,11 @@ export class ViteJasmineRunner extends EventEmitter {
   private async runCachedBrowserMode(): Promise<number> {
     const entries = this.cachedBrowserRunResults;
     if (!entries) return EXIT_CODES.SUCCESS;
+    const startedAt = Date.now();
     const suitesById = new Map<string, { suite: any; specs: Array<{ raw: any; catalog: any }> }>();
     const orderedSpecs: any[] = [];
     let failedSpecs = 0;
     let incompleteSpecs = 0;
-    let cachedDurationMs = 0;
 
     for (const [file, entry] of Object.entries(entries)) {
       for (const raw of entry.specResults ?? []) {
@@ -1283,9 +1283,6 @@ export class ViteJasmineRunner extends EventEmitter {
         const status = raw.status === 'pending' ? 'skipped' : raw.status;
         if (status === 'failed') failedSpecs++;
         else if (status === 'incomplete') incompleteSpecs++;
-        if (typeof raw.duration === 'number' && Number.isFinite(raw.duration)) {
-          cachedDurationMs += raw.duration;
-        }
       }
     }
 
@@ -1324,7 +1321,7 @@ export class ViteJasmineRunner extends EventEmitter {
     reporter.jasmineDone({
       overallStatus: failedSpecs > 0 ? 'failed' : incompleteSpecs > 0 ? 'incomplete' : 'passed',
       failedExpectations: [],
-      totalTime: cachedDurationMs,
+      totalTime: Date.now() - startedAt,
     });
 
     await this.cleanup();
