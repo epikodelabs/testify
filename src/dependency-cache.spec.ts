@@ -2,28 +2,28 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  FILE_CACHE_FILE_NAME,
-  FILE_CACHE_VERSION,
+  DEPENDENCY_CACHE_FILE_NAME,
+  DEPENDENCY_CACHE_VERSION,
   cachePathForFile,
-  createEmptyFileCache,
+  createEmptyDependencyCache,
   filePathFromCachePath,
-  getFileCachePath,
-  loadFileCache,
-  saveFileCache,
-} from './file-cache';
+  getDependencyCachePath,
+  loadDependencyCache,
+  saveDependencyCache,
+} from './dependency-cache';
 import { logger } from './logger';
 
-describe('Unified file cache', () => {
+describe('Dependency cache', () => {
   it('round-trips the readable dependency graph and inspection data', () => {
-    const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-file-cache-'));
+    const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-dependency-cache-'));
     try {
-      const specKey = path.join('src', 'sample.spec.ts');
-      const valueKey = path.join('src', 'value.ts');
-      const cache = createEmptyFileCache();
+      const specKey = 'src/sample.spec.ts';
+      const valueKey = 'src/value.ts';
+      const cache = createEmptyDependencyCache();
       cache.files[specKey] = {
         hash: '12345678',
         dependencies: [valueKey],
-        specifiers: ['./value'],
+        specifiers: ['./value', '../shared/value?raw', '@app/value'],
         hasUnresolvedDynamicImport: false,
         nodeGlobals: false,
       };
@@ -35,53 +35,53 @@ describe('Unified file cache', () => {
         nodeGlobals: true,
       };
 
-      saveFileCache(outDir, cache);
+      saveDependencyCache(outDir, cache);
 
-      expect(path.basename(getFileCachePath(outDir))).toBe(FILE_CACHE_FILE_NAME);
-      const rawText = fs.readFileSync(getFileCachePath(outDir), 'utf8');
-      expect(rawText).toContain(`"version": ${FILE_CACHE_VERSION}`);
+      expect(path.basename(getDependencyCachePath(outDir))).toBe(DEPENDENCY_CACHE_FILE_NAME);
+      const rawText = fs.readFileSync(getDependencyCachePath(outDir), 'utf8');
+      expect(rawText).toContain(`"version": ${DEPENDENCY_CACHE_VERSION}`);
       expect(rawText).toContain('\n  "files": {');
       expect(rawText.endsWith('\n')).toBeTrue();
       const raw = JSON.parse(rawText);
       expect(raw.files[specKey]).toEqual({
         hash: '12345678',
         dependencies: [valueKey],
-        specifiers: ['./value'],
+        specifiers: ['./value', '../shared/value?raw', '@app/value'],
         hasUnresolvedDynamicImport: false,
         nodeGlobals: false,
       });
 
-      expect(loadFileCache(outDir)).toEqual(cache);
+      expect(loadDependencyCache(outDir)).toEqual(cache);
     } finally {
       fs.rmSync(outDir, { recursive: true, force: true });
     }
   });
 
-  it('rejects outdated or malformed file caches', () => {
-    const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-file-cache-invalid-'));
+  it('rejects outdated or malformed dependency caches', () => {
+    const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-dependency-cache-invalid-'));
     spyOn(logger, 'warn');
     try {
-      expect(loadFileCache(outDir)).toBeNull();
+      expect(loadDependencyCache(outDir)).toBeNull();
 
-      fs.writeFileSync(getFileCachePath(outDir), '{not json', 'utf8');
-      expect(loadFileCache(outDir)).toBeNull();
+      fs.writeFileSync(getDependencyCachePath(outDir), '{not json', 'utf8');
+      expect(loadDependencyCache(outDir)).toBeNull();
 
       fs.writeFileSync(
-        getFileCachePath(outDir),
+        getDependencyCachePath(outDir),
         JSON.stringify({
-          version: FILE_CACHE_VERSION,
+          version: DEPENDENCY_CACHE_VERSION,
           testifyVersion: 'v0.0.0',
           files: {},
         }),
         'utf8',
       );
-      expect(loadFileCache(outDir)).toBeNull();
+      expect(loadDependencyCache(outDir)).toBeNull();
 
       fs.writeFileSync(
-        getFileCachePath(outDir),
+        getDependencyCachePath(outDir),
         JSON.stringify({
-          version: FILE_CACHE_VERSION,
-          testifyVersion: createEmptyFileCache().testifyVersion,
+          version: DEPENDENCY_CACHE_VERSION,
+          testifyVersion: createEmptyDependencyCache().testifyVersion,
           resolutionSignature: '',
           files: {
             'src/a.ts': {
@@ -95,7 +95,7 @@ describe('Unified file cache', () => {
         }),
         'utf8',
       );
-      expect(loadFileCache(outDir)).toBeNull();
+      expect(loadDependencyCache(outDir)).toBeNull();
     } finally {
       fs.rmSync(outDir, { recursive: true, force: true });
     }
@@ -104,7 +104,7 @@ describe('Unified file cache', () => {
   it('round-trips project-relative cache paths', () => {
     const absolute = path.resolve(process.cwd(), 'src', 'value.ts');
     const cachePath = cachePathForFile(absolute);
-    expect(cachePath).toBe(path.join('src', 'value.ts'));
-    expect(filePathFromCachePath(cachePath)).toBe(absolute);
+    expect(cachePath).toBe('src/value.ts');
+    expect(filePathFromCachePath(cachePath)).toBe(absolute.replace(/\\/g, '/'));
   });
 });

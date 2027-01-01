@@ -11,7 +11,9 @@ export const BUILD_CACHE_FILE_NAME = '.testify-build-cache.json';
 // an HMR incremental build, a manual edit) was adopted as a valid cache hit
 // and then "laundered" by the re-record step, permanently poisoning the
 // manifest. Bumping the version also discards already-poisoned v1 manifests.
-export const BUILD_CACHE_VERSION = 2;
+// v3 discards outputs from build configs that bundled public assets or Vite's
+// optional peer stubs; those stale extras could otherwise survive partial builds.
+export const BUILD_CACHE_VERSION = 3;
 
 export interface BuildCacheFileEntry {
   crc32: string;

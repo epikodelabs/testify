@@ -166,7 +166,7 @@ Generates `coverage/index.html`, `coverage/lcov.info`, `coverage/coverage.txt`, 
 
 Testify caches compiled files and test results by content hashes of each source file and its dependencies. Changed files invalidate their dependents; unchanged specs can replay cached results.
 
-Structured run results are stored in `.testify-result-cache-<date>_<time>.json` in `outDir`; the latest file is reused and linked from the test summary. The resolved dependency graph and browser-compatibility inspections are stored once in `.testify-file-cache.json` in `outDir`; result cache entries store only their closure fingerprint. The result cache is disabled for `--coverage`, `--watch`, `--bail`, and runs with global errors. `--no-cache` bypasses both caches and forces a full rebuild and complete run.
+Structured run results are stored in `.testify-result-cache-<date>_<time>.json` in `outDir`; the latest file is reused and linked from the test summary. The resolved dependency graph and browser-compatibility inspections are stored once in `.testify-dependency-cache.json` in `outDir`; result cache entries store only their closure fingerprint. The result cache is disabled for `--coverage`, `--watch`, `--bail`, and runs with global errors. `--no-cache` bypasses both caches and forces a full rebuild and complete run.
 
 ---
 

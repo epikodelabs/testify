@@ -7,12 +7,12 @@ import {
   computeAffectedSpecs,
   computeSpecDependencies,
 } from './dependency-graph';
-import { cachePathForFile, createEmptyFileCache } from './file-cache';
+import { cachePathForFile, createEmptyDependencyCache } from './dependency-cache';
 import { norm } from './utils';
 
 describe('Dependency graph', () => {
   it('tracks transitive local imports and query imports for spec cache validity', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-dependency-graph-'));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-dependency-cache-'));
     try {
       const specPath = path.join(root, 'sample.spec.ts');
       const sharedPath = path.join(root, 'shared.ts');
@@ -124,7 +124,7 @@ describe('Dependency graph', () => {
   });
 
   it('reuses cached specifiers and refreshes cached dependency edges', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-dependency-cache-'));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-dependency-cache-cache-'));
     try {
       const specPath = path.join(root, 'sample.spec.ts');
       const sharedPath = path.join(root, 'shared.ts');
@@ -133,7 +133,7 @@ describe('Dependency graph', () => {
         specPath,
         'import { shared } from "./shared";\nvoid shared;\n',
       );
-      const cache = createEmptyFileCache();
+      const cache = createEmptyDependencyCache();
       const specKey = cachePathForFile(specPath);
       const sharedKey = cachePathForFile(sharedPath);
 
@@ -160,7 +160,7 @@ describe('Dependency graph', () => {
   });
 
   it('re-resolves cached specifiers when path aliases change', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-dependency-cache-alias-'));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-dependency-cache-cache-alias-'));
     try {
       const specPath = path.join(root, 'alias.spec.ts');
       const libDir = path.join(root, 'lib');
@@ -171,7 +171,7 @@ describe('Dependency graph', () => {
         specPath,
         'import { value } from "@app/value";\nvoid value;\n',
       );
-      const cache = createEmptyFileCache();
+      const cache = createEmptyDependencyCache();
       const specKey = cachePathForFile(specPath);
       const valueKey = cachePathForFile(valuePath);
 

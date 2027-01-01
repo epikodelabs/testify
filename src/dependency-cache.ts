@@ -3,12 +3,13 @@ import path from 'node:path';
 import { hashBuffer } from './file-hash';
 import { getTestifyVersion } from './testify-version';
 import { logger } from './logger';
+import { norm } from './utils';
 
-export const FILE_CACHE_FILE_NAME = '.testify-file-cache.json';
-export const FILE_CACHE_VERSION = 1;
+export const DEPENDENCY_CACHE_FILE_NAME = '.testify-dependency-cache.json';
+export const DEPENDENCY_CACHE_VERSION = 4;
 const FILE_RESOLUTION_VERSION = 1;
 
-export interface FileCacheEntry {
+export interface DependencyCacheEntry {
   /** CRC32 of the source file content. */
   hash: string;
   /** Resolved direct local dependencies, as project-relative cache paths. */
@@ -21,29 +22,29 @@ export interface FileCacheEntry {
   nodeGlobals: boolean;
 }
 
-export interface FileCacheManifest {
+export interface DependencyCacheManifest {
   version: number;
   testifyVersion: string;
   resolutionSignature: string;
-  files: Record<string, FileCacheEntry>;
+  files: Record<string, DependencyCacheEntry>;
 }
 
-export function getFileCachePath(outDir: string): string {
-  return path.join(outDir, FILE_CACHE_FILE_NAME);
+export function getDependencyCachePath(outDir: string): string {
+  return path.join(outDir, DEPENDENCY_CACHE_FILE_NAME);
 }
 
 export function cachePathForFile(filePath: string): string {
-  const absolute = path.resolve(filePath);
-  return path.normalize(path.relative(process.cwd(), absolute) || absolute);
+  const absolute = norm(path.resolve(filePath));
+  return norm(path.relative(process.cwd(), absolute)) || absolute;
 }
 
 export function filePathFromCachePath(cachePath: string): string {
-  return path.normalize(path.resolve(process.cwd(), cachePath));
+  return norm(path.resolve(process.cwd(), cachePath));
 }
 
-export function createEmptyFileCache(): FileCacheManifest {
+export function createEmptyDependencyCache(): DependencyCacheManifest {
   return {
-    version: FILE_CACHE_VERSION,
+    version: DEPENDENCY_CACHE_VERSION,
     testifyVersion: getTestifyVersion(),
     resolutionSignature: '',
     files: {},
@@ -68,7 +69,7 @@ export function createFileResolutionSignature(
   );
 }
 
-function isValidEntry(entry: unknown): entry is FileCacheEntry {
+function isValidEntry(entry: unknown): entry is DependencyCacheEntry {
   if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
   const candidate = entry as Record<string, unknown>;
   return (
@@ -82,15 +83,15 @@ function isValidEntry(entry: unknown): entry is FileCacheEntry {
   );
 }
 
-export function loadFileCache(outDir: string): FileCacheManifest | null {
-  const cachePath = getFileCachePath(outDir);
+export function loadDependencyCache(outDir: string): DependencyCacheManifest | null {
+  const cachePath = getDependencyCachePath(outDir);
   if (!fs.existsSync(cachePath)) return null;
 
   try {
-    const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8')) as Partial<FileCacheManifest>;
+    const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8')) as Partial<DependencyCacheManifest>;
     if (
       !parsed ||
-      parsed.version !== FILE_CACHE_VERSION ||
+      parsed.version !== DEPENDENCY_CACHE_VERSION ||
       parsed.testifyVersion !== getTestifyVersion() ||
       typeof parsed.resolutionSignature !== 'string' ||
       !parsed.files ||
@@ -99,55 +100,55 @@ export function loadFileCache(outDir: string): FileCacheManifest | null {
     ) {
       return null;
     }
-    const files: Record<string, FileCacheEntry> = {};
+    const files: Record<string, DependencyCacheEntry> = {};
     for (const [file, entry] of Object.entries(parsed.files)) {
       if (!isValidEntry(entry)) return null;
-      files[path.normalize(file)] = {
+      files[norm(file)] = {
         hash: entry.hash,
-        dependencies: entry.dependencies.map((dependency) => path.normalize(dependency)),
+        dependencies: entry.dependencies.map(norm),
         specifiers: entry.specifiers,
         hasUnresolvedDynamicImport: entry.hasUnresolvedDynamicImport,
         nodeGlobals: entry.nodeGlobals,
       };
     }
     return {
-      version: FILE_CACHE_VERSION,
+      version: DEPENDENCY_CACHE_VERSION,
       testifyVersion: parsed.testifyVersion,
       resolutionSignature: parsed.resolutionSignature,
       files,
     };
   } catch (error) {
     logger.warn(
-      `Ignoring unreadable file cache: ${error instanceof Error ? error.message : String(error)}`
+      `Ignoring unreadable dependency cache: ${error instanceof Error ? error.message : String(error)}`
     );
     return null;
   }
 }
 
-export function saveFileCache(outDir: string, manifest: FileCacheManifest): void {
+export function saveDependencyCache(outDir: string, manifest: DependencyCacheManifest): void {
   try {
     fs.mkdirSync(outDir, { recursive: true });
     const files = Object.fromEntries(
       Object.entries(manifest.files)
         .sort(([left], [right]) => left.localeCompare(right))
         .map(([file, entry]) => [
-          path.normalize(file),
+          norm(file),
           {
             hash: entry.hash,
-            dependencies: entry.dependencies.map((dependency) => path.normalize(dependency)),
+            dependencies: entry.dependencies.map(norm),
             specifiers: entry.specifiers,
             hasUnresolvedDynamicImport: entry.hasUnresolvedDynamicImport,
             nodeGlobals: entry.nodeGlobals,
           },
         ])
     );
-    const cachePath = getFileCachePath(outDir);
+    const cachePath = getDependencyCachePath(outDir);
     const tempPath = `${cachePath}.${process.pid}.tmp`;
     fs.writeFileSync(
       tempPath,
       JSON.stringify(
         {
-          version: FILE_CACHE_VERSION,
+          version: DEPENDENCY_CACHE_VERSION,
           testifyVersion: manifest.testifyVersion,
           resolutionSignature: manifest.resolutionSignature,
           files,
@@ -160,7 +161,7 @@ export function saveFileCache(outDir: string, manifest: FileCacheManifest): void
     fs.renameSync(tempPath, cachePath);
   } catch (error) {
     logger.warn(
-      `Unable to write file cache: ${error instanceof Error ? error.message : String(error)}`
+      `Unable to write dependency cache: ${error instanceof Error ? error.message : String(error)}`
     );
   }
 }

@@ -25,7 +25,7 @@ export function getResultCacheDisplayPath(): string | null {
 
 /**
  * In-memory view of the resolved dependency graph. The graph itself lives in
- * the unified file cache (`.testify-file-cache.json`); result cache entries
+ * the dependency cache (`.testify-dependency-cache.json`); result cache entries
  * store only a closure fingerprint so results stay valid when the spec and its
  * transitive dependency hashes are unchanged.
  */
@@ -174,7 +174,7 @@ export function indexResultCacheGraph(graph: ResultCacheGraph): Map<string, Resu
 /**
  * Fingerprint the spec's content hash together with every transitive
  * dependency's content hash. Stored on result-cache entries so the exit
- * result cache contains only results, while the unified file cache holds the
+ * result cache contains only results, while the dependency cache holds the
  * readable dependency graph.
  */
 export function createResultCacheClosureHash(

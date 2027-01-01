@@ -572,7 +572,7 @@ describe('FileDiscoveryService', () => {
       const firstResult = await first.discoverSources();
       expect(firstResult.specFiles.map((file) => path.basename(file))).toEqual(['value.spec.ts']);
       expect(firstResult.srcFiles.map((file) => path.basename(file))).toEqual(['value.ts']);
-      expect(fs.existsSync(path.join(root, 'dist', '.testify-file-cache.json'))).toBeTrue();
+      expect(fs.existsSync(path.join(root, 'dist', '.testify-dependency-cache.json'))).toBeTrue();
 
       const second = new FileDiscoveryService(config);
       const inspectSpy = spyOn(second as any, 'inspectBrowserSource').and.callThrough();

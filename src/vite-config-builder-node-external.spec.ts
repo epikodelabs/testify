@@ -163,4 +163,30 @@ describe('ViteConfigBuilder Node externals', () => {
       fs.rmSync(directory, { recursive: true, force: true });
     }
   });
+
+  it('preserves Node package externalization when viteConfig adds external entries', () => {
+    const builder = new ViteConfigBuilder({
+      srcDirs: ['./src'],
+      testDirs: ['./tests'],
+      exclude: [],
+      outDir: './dist',
+      browser: 'node',
+      preserveOutputs: false,
+      viteConfig: {
+        build: {
+          rolldownOptions: {
+            external: ['custom-pkg'],
+          },
+        },
+      },
+    } as any);
+
+    const config = builder.createViteConfig([]);
+    const external = config.build?.rolldownOptions?.external as (id: string) => boolean;
+
+    expect(external('vite')).toBeTrue();
+    expect(external('playwright')).toBeTrue();
+    expect(external('custom-pkg')).toBeTrue();
+    expect(external('@oxc-project/runtime/helpers/esm/decorate')).toBeFalse();
+  });
 });

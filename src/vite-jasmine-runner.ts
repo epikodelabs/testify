@@ -25,7 +25,7 @@ import { ExitCodeError, EXIT_CODES } from './exit-codes';
 import { getExecutionExitCode } from './cli-result-adapter';
 import { resolveSpecFiles } from './spec-file-selection';
 import { installConsoleCapture } from './console-capture';
-import { hashFile } from './file-hash';
+import { hashBuffer, hashFile } from './file-hash';
 import {
   BUILD_CACHE_VERSION,
   createBuildCacheSignature,
@@ -35,11 +35,11 @@ import {
   type BuildCacheFileEntry,
 } from './build-cache';
 import {
-  FILE_CACHE_FILE_NAME,
-  createEmptyFileCache,
-  loadFileCache,
-  saveFileCache,
-} from './file-cache';
+  DEPENDENCY_CACHE_FILE_NAME,
+  createEmptyDependencyCache,
+  loadDependencyCache,
+  saveDependencyCache,
+} from './dependency-cache';
 import {
   RESULT_CACHE_VERSION,
   createResultCacheClosureHash,
@@ -201,7 +201,7 @@ export class ViteJasmineRunner extends EventEmitter {
     if (path.dirname(cacheFilePath) === outDir) {
       preservedEntries.add(path.basename(cacheFilePath));
     }
-    preservedEntries.add(FILE_CACHE_FILE_NAME);
+    preservedEntries.add(DEPENDENCY_CACHE_FILE_NAME);
 
     const latestResultCache = getLatestResultCachePath(outDir);
     if (latestResultCache && path.dirname(latestResultCache) === outDir) {
@@ -258,6 +258,16 @@ export class ViteJasmineRunner extends EventEmitter {
           result,
           closureHash: state.closureHashes[file] ?? '',
           specResults,
+        };
+      } else if (!specs[file]) {
+        // Files discovered by the *.spec.* convention can be helpers (for
+        // example env.spec.ts) that register no specs. Record an empty cached
+        // entry so a warm run can still take the all-specs-cached fast path.
+        specs[file] = {
+          duration: '0ms',
+          result: 'passed',
+          closureHash: state.closureHashes[file] ?? '',
+          specResults: [],
         };
       }
     }
@@ -548,11 +558,17 @@ export class ViteJasmineRunner extends EventEmitter {
         );
 
       const fileCrcs = new Map<string, string>();
+      const preloadedSources = new Map<string, string>();
       let changedFiles: string[] = [];
       let unchangedFiles: string[] = [];
       for (const file of entryFiles) {
         const abs = norm(path.resolve(file));
-        const crc32 = fs.existsSync(file) ? hashFile(file) : 'missing';
+        let crc32 = 'missing';
+        if (fs.existsSync(file)) {
+          const source = fs.readFileSync(file, 'utf8');
+          preloadedSources.set(abs, source);
+          crc32 = hashBuffer(source);
+        }
         fileCrcs.set(abs, crc32);
         const outputName = this.fileDiscovery.getOutputName(file);
         const outputExists = fs.existsSync(path.join(outDir, outputName));
@@ -595,6 +611,7 @@ export class ViteJasmineRunner extends EventEmitter {
         specSourceByArtifact[this.fileDiscovery.getOutputName(file)] = displayPath(file);
       }
 
+      let saveDependencyCacheIfBuilt: (() => void) | null = null;
       if (isResultCacheEnabled(this.config) && !this.config.noCache) {
         const resultConfigSignature = createResultCacheSignature(this.config);
         const manifest = loadResultCache(outDir);
@@ -609,20 +626,24 @@ export class ViteJasmineRunner extends EventEmitter {
           const abs = norm(path.resolve(file));
           return fileCrcs.get(abs) ?? (fs.existsSync(abs) ? hashFile(abs) : 'missing');
         };
-        const fileCache = loadFileCache(outDir) ?? createEmptyFileCache();
+        const dependencyCache = loadDependencyCache(outDir) ?? createEmptyDependencyCache();
         const pathAliases = this.viteConfigBuilder.createPathAliases();
-        let fileCacheChanged = false;
+        let dependencyCacheChanged = false;
         let dependencyGraph: Map<string, Set<string>> | null = null;
         const getDependencyGraph = () => {
           if (!dependencyGraph) {
             const built = buildDependencyGraphWithCache(
               graphFiles,
               pathAliases,
-              fileCache,
-              { hashOf },
+              dependencyCache,
+              {
+                hashOf,
+                sourceOf: (file) =>
+                  preloadedSources.get(norm(path.resolve(file))),
+              },
             );
             dependencyGraph = built.graph;
-            fileCacheChanged = fileCacheChanged || built.changed;
+            dependencyCacheChanged = dependencyCacheChanged || built.changed;
           }
           return dependencyGraph;
         };
@@ -632,7 +653,10 @@ export class ViteJasmineRunner extends EventEmitter {
           hashOf,
         );
         const currentGraphIndex = indexResultCacheGraph(currentGraph);
-        if (fileCacheChanged) saveFileCache(outDir, fileCache);
+        if (dependencyCacheChanged) {
+          saveDependencyCacheIfBuilt = () =>
+            saveDependencyCache(outDir, dependencyCache);
+        }
         const closureHashes: Record<string, string> = {};
         for (const file of sortedSpecs) {
           const rel = displayPath(file);
@@ -689,7 +713,6 @@ export class ViteJasmineRunner extends EventEmitter {
         this.browserCachedSpecResults = Object.values(reusable)
           .flatMap((entry) => entry.specResults);
         const allSelectedSpecsCached =
-          this.config.browser !== 'node' &&
           !this.config.watch &&
           !this.config.selector &&
           sortedSpecs.length > 0 &&
@@ -710,8 +733,12 @@ export class ViteJasmineRunner extends EventEmitter {
         RunnerMessages.preparingBuildConfiguration(),
       );
       const viteConfig = partialBuild
-        ? this.viteConfigBuilder.createViteConfigForEntries(buildInputFiles, entryFiles)
-        : this.viteConfigBuilder.createViteConfig(entryFiles);
+        ? this.viteConfigBuilder.createViteConfigForEntries(
+            buildInputFiles,
+            entryFiles,
+            preloadedSources,
+          )
+        : this.viteConfigBuilder.createViteConfig(entryFiles, preloadedSources);
       logger.preparationComplete('CONFIG', 'all set');
       if (this.shouldPreserve()) logger.preparationStep('OUTPUT', 'Preserving existing output', true);
       const input: Record<string, string> = {};
@@ -938,6 +965,7 @@ export class ViteJasmineRunner extends EventEmitter {
         logger.preparationStep('RUNNER', RunnerMessages.preservingExistingRunner(), true);
       }
 
+      saveDependencyCacheIfBuilt?.();
       return 'built';
     } catch (error) {
       logger.error(RunnerMessages.preprocessFailed(error));
@@ -1319,6 +1347,13 @@ export class ViteJasmineRunner extends EventEmitter {
         });
       }
       reporter.suiteDone({ ...group.suite, failedExpectations: [] });
+    }
+    if (this.resultCacheState) {
+      const resultsByFile: Record<string, ExecutionSpecResult[]> = {};
+      for (const [file, entry] of Object.entries(entries)) {
+        resultsByFile[file] = entry.specResults;
+      }
+      this.persistCollectedResultCache(resultsByFile);
     }
     reporter.jasmineDone({
       overallStatus: failedSpecs > 0 ? 'failed' : incompleteSpecs > 0 ? 'incomplete' : 'passed',

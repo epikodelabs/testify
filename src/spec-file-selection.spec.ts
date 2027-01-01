@@ -70,7 +70,10 @@ describe('Spec file selection', () => {
       const stop = new Error('stop before build');
       const build = spyOn(internal.viteConfigBuilder, 'createViteConfig').and.throwError(stop);
       await expectAsync(runner.preprocess()).toBeRejectedWith(stop);
-      expect(build).toHaveBeenCalledOnceWith(selector.includes('/') ? [files[1]] : files);
+      expect(build).toHaveBeenCalledOnceWith(
+        selector.includes('/') ? [files[1]] : files,
+        jasmine.any(Map),
+      );
     }
   });
 
@@ -110,7 +113,7 @@ describe('Spec file selection', () => {
       } else {
         await expectAsync(runner.preprocess()).toBeRejectedWith(stop);
         expect(internal.config.browser).toBe('node');
-        expect(build).toHaveBeenCalledOnceWith(files);
+        expect(build).toHaveBeenCalledOnceWith(files, jasmine.any(Map));
       }
     });
   }

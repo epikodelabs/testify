@@ -187,7 +187,7 @@ describe('ViteJasmineRunner browser result cache fast path', () => {
     }
   });
 
-  it('invalidates only specs whose dependency closure changed in the unified file cache', async () => {
+  it('invalidates only specs whose dependency closure changed in the dependency cache', async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-browser-cache-invalidate-'));
     const previousCwd = process.cwd();
     const srcDir = path.join(directory, 'src');
@@ -267,6 +267,87 @@ describe('ViteJasmineRunner browser result cache fast path', () => {
       const cachedResults = (runner as any).browserCachedSpecResults as Array<{ description: string }>;
       expect(cachedResults).toHaveSize(1);
       expect(cachedResults[0].description).toBe('other');
+    } finally {
+      process.chdir(previousCwd);
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('replays fully cached Node specs without starting the Node runner', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-node-cache-fast-'));
+    const previousCwd = process.cwd();
+    const srcDir = path.join(directory, 'src');
+    const outDir = path.join(directory, 'out');
+
+    spyOn(logger, 'error');
+    spyOn(logger, 'warn');
+    spyOn(logger, 'println');
+    spyOn(logger, 'printlnRaw');
+    spyOn(logger, 'preparationStep');
+    spyOn(logger, 'preparationComplete');
+    spyOn(logger, 'preparationStart');
+    spyOn(logger, 'preparationPlan');
+    spyOn(logger, 'preparationContextLabel');
+    spyOn(logger, 'flushPreparation');
+
+    try {
+      fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({ type: 'module' }));
+      fs.mkdirSync(srcDir);
+      fs.writeFileSync(path.join(srcDir, 'value.ts'), 'export const value = 1;\n', 'utf8');
+      fs.writeFileSync(
+        path.join(srcDir, 'value.spec.ts'),
+        "import { value } from './value';\ndescribe('value', () => { it('is one', () => { expect(value).toBe(1); }); });\n",
+        'utf8',
+      );
+      fs.writeFileSync(
+        path.join(srcDir, 'helper.spec.ts'),
+        'export const helper = true;\n',
+        'utf8',
+      );
+      process.chdir(directory);
+
+      const createRunner = () =>
+        new ViteJasmineRunner({
+          browser: 'node',
+          headless: true,
+          outDir,
+          srcDirs: [srcDir],
+          testDirs: [srcDir],
+          preserveOutputs: false,
+        } as any);
+
+      const seeded = createRunner();
+      await seeded.preprocess();
+      expect(fs.existsSync(path.join(outDir, '.testify-dependency-cache.json'))).toBeTrue();
+      (seeded as any).persistCollectedResultCache({
+        'src/value.spec.ts': [
+          {
+            id: 'spec0',
+            description: 'is one',
+            fullName: 'value is one',
+            parentSuiteId: 'suite1',
+            status: 'passed',
+            duration: 5,
+            file: 'src/value.spec.ts',
+            failedExpectations: [],
+          },
+        ],
+      });
+
+      const runner = createRunner();
+      const nodeModeSpy = spyOn<any>(runner, 'runHeadlessNodeMode').and.callFake(() => {
+        throw new Error('Node runner must not start for a fully cached run');
+      });
+      const persistSpy = spyOn<any>(runner, 'persistCollectedResultCache').and.callThrough();
+
+      const exitCode = await runner.start();
+
+      expect(exitCode).toBe(EXIT_CODES.SUCCESS);
+      expect(nodeModeSpy).not.toHaveBeenCalled();
+      expect(persistSpy).toHaveBeenCalled();
+      const reporter = (runner as any).consoleReporter;
+      expect(reporter.hasCompletedRun()).toBeTrue();
+      expect(reporter.executableSpecCount).toBe(1);
     } finally {
       process.chdir(previousCwd);
       fs.rmSync(directory, { recursive: true, force: true });

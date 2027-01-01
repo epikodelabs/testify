@@ -8,8 +8,8 @@ import {
   cachePathForFile,
   createFileResolutionSignature,
   filePathFromCachePath,
-  type FileCacheManifest,
-} from './file-cache';
+  type DependencyCacheManifest,
+} from './dependency-cache';
 
 const RESOLVE_EXTENSIONS = [
   '',
@@ -223,16 +223,18 @@ function resolveCachedDependency(file: string, dependencyPath: string): string {
 export interface CachedDependencyGraphOptions {
   /** Optional precomputed CRC32 per absolute normalized path. */
   hashOf?: (file: string) => string;
+  /** Optional source text already read for this file (avoids a second read). */
+  sourceOf?: (file: string) => string | undefined;
 }
 
 export interface CachedDependencyGraphResult {
   graph: Map<string, Set<string>>;
-  /** True when the unified file cache needs to be persisted. */
+  /** True when the dependency cache needs to be persisted. */
   changed: boolean;
 }
 
 /**
- * Build the same dependency graph using the unified file cache. Unchanged
+ * Build the same dependency graph using the dependency cache. Unchanged
  * files reuse their cached specifiers/flags (no AST parse), and valid cached
  * dependency edges are reused when the path aliases, input file set, and
  * content hashes are unchanged.
@@ -240,7 +242,7 @@ export interface CachedDependencyGraphResult {
 export function buildDependencyGraphWithCache(
   files: string[],
   aliases: Record<string, string>,
-  cache: FileCacheManifest,
+  cache: DependencyCacheManifest,
   options: CachedDependencyGraphOptions = {},
 ): CachedDependencyGraphResult {
   const normalizedInput = [
@@ -308,7 +310,8 @@ export function buildDependencyGraphWithCache(
     } else {
       let inspection;
       try {
-        const source = fs.readFileSync(file, 'utf8');
+        const source =
+          options.sourceOf?.(file) ?? fs.readFileSync(file, 'utf8');
         inspection = inspectSource(file, source);
       } catch (error) {
         inspection = {

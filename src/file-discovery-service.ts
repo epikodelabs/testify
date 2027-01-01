@@ -15,11 +15,11 @@ import { hashBuffer } from './file-hash';
 import { inspectSource } from './source-inspection';
 import {
   cachePathForFile,
-  createEmptyFileCache,
-  loadFileCache,
-  saveFileCache,
-  type FileCacheManifest,
-} from './file-cache';
+  createEmptyDependencyCache,
+  loadDependencyCache,
+  saveDependencyCache,
+  type DependencyCacheManifest,
+} from './dependency-cache';
 
 interface BrowserSourceInspection {
   specifiers: Set<string>;
@@ -56,48 +56,48 @@ const BROWSER_UNSUPPORTED_PACKAGES = new Set([
 export class FileDiscoveryService {
   constructor(private config: ViteJasmineConfig) {}
 
-  private fileCache: FileCacheManifest | null = null;
-  private fileCacheLoaded = false;
-  private fileCacheDirty = false;
+  private dependencyCache: DependencyCacheManifest | null = null;
+  private dependencyCacheLoaded = false;
+  private dependencyCacheDirty = false;
 
-  private getFileCache(): FileCacheManifest {
-    if (this.fileCacheLoaded) return this.fileCache!;
-    this.fileCacheLoaded = true;
-    let loaded: FileCacheManifest | null = null;
+  private getDependencyCache(): DependencyCacheManifest {
+    if (this.dependencyCacheLoaded) return this.dependencyCache!;
+    this.dependencyCacheLoaded = true;
+    let loaded: DependencyCacheManifest | null = null;
     if (
       !this.config.noCache &&
       this.config.browser !== 'node' &&
       this.config.outDir
     ) {
-      loaded = loadFileCache(this.config.outDir);
+      loaded = loadDependencyCache(this.config.outDir);
     }
-    this.fileCache = loaded ?? createEmptyFileCache();
-    return this.fileCache;
+    this.dependencyCache = loaded ?? createEmptyDependencyCache();
+    return this.dependencyCache;
   }
 
-  private saveFileCacheIfDirty(): void {
+  private saveDependencyCacheIfDirty(): void {
     if (
-      !this.fileCacheDirty ||
+      !this.dependencyCacheDirty ||
       this.config.noCache ||
       this.config.browser === 'node' ||
       !this.config.outDir ||
-      !this.fileCache
+      !this.dependencyCache
     ) {
       return;
     }
     // A parsed/changed file invalidates cached dependency edges; the runner
     // will resolve them again from the cached specifiers and update the
     // signature.
-    this.fileCache.resolutionSignature = '';
-    saveFileCache(this.config.outDir, this.fileCache);
-    this.fileCacheDirty = false;
+    this.dependencyCache.resolutionSignature = '';
+    saveDependencyCache(this.config.outDir, this.dependencyCache);
+    this.dependencyCacheDirty = false;
   }
 
   private inspectBrowserSourceCached(
     filePath: string,
     source: string,
   ): BrowserSourceInspection {
-    const cache = this.getFileCache();
+    const cache = this.getDependencyCache();
     const key = cachePathForFile(filePath);
     const crc32 = hashBuffer(source);
     const cached = cache.files[key];
@@ -122,7 +122,7 @@ export class FileDiscoveryService {
       hasUnresolvedDynamicImport: inspection.hasUnresolvedDynamicImport,
       nodeGlobals: inspection.nodeGlobals,
     };
-    this.fileCacheDirty = true;
+    this.dependencyCacheDirty = true;
     return {
       specifiers: new Set(specifiers),
       unsupportedGlobals: inspection.unsupportedGlobals,
@@ -336,7 +336,7 @@ export class FileDiscoveryService {
       keptSrcFiles,
       keptSpecFiles,
     );
-    this.saveFileCacheIfDirty();
+    this.saveDependencyCacheIfDirty();
 
     return {
       srcFiles: keptSrcFiles,

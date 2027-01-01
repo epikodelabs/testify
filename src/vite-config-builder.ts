@@ -115,6 +115,25 @@ export class ViteConfigBuilder {
   }
 
   /**
+   * Serves source text already read for build-cache hashing (and dependency
+   * inspection) instead of making Vite read the same entry files from disk
+   * again. Query/hash imports keep their own asset semantics.
+   */
+  private preloadedSourcesPlugin(
+    sources: ReadonlyMap<string, string>,
+  ): Plugin {
+    return {
+      name: 'testify-preloaded-sources',
+      enforce: 'pre',
+      load(id) {
+        if (id.includes('?') || id.includes('#')) return null;
+        if (!path.isAbsolute(id)) return null;
+        return sources.get(norm(path.resolve(id))) ?? null;
+      },
+    };
+  }
+
+  /**
    * First-party modules are emitted as separate stable entry files. Leaving
    * local imports external keeps each output addressable through its
    * deterministic output name, so an unchanged file can be reused from the
@@ -237,11 +256,14 @@ export class ViteConfigBuilder {
   /* Input map (flattened, deterministic)               */
   /* -------------------------------------------------- */
 
-  private buildInputMap(files: string[]): Record<string, string> {
+  private buildInputMap(
+    files: string[],
+    preloadedSources?: ReadonlyMap<string, string>,
+  ): Record<string, string> {
     const map: Record<string, string> = {};
 
     for (const file of files) {
-      if (this.isTypeOnlyModule(file)) {
+      if (this.isTypeOnlyModule(file, preloadedSources)) {
         continue;
       }
       const outputName =
@@ -321,18 +343,24 @@ export class ViteConfigBuilder {
     return false;
   }
 
-  private isTypeOnlyModule(filePath: string): boolean {
+  private isTypeOnlyModule(
+    filePath: string,
+    preloadedSources?: ReadonlyMap<string, string>,
+  ): boolean {
     const ext = path.extname(filePath).toLowerCase();
     if (!['.ts', '.mts', '.cts'].includes(ext)) return false;
     if (filePath.endsWith('.d.ts')) return true;
-    if (!fs.existsSync(filePath)) return false;
 
-    let content = '';
-    try {
-      content = fs.readFileSync(filePath, 'utf8');
-    } catch (error) {
-      logger.warn(`Unable to inspect TypeScript source ${filePath}: ${error instanceof Error ? error.message : String(error)}`);
-      return false;
+    const normalizedPath = norm(path.resolve(filePath));
+    let content = preloadedSources?.get(normalizedPath);
+    if (content === undefined) {
+      if (!fs.existsSync(filePath)) return false;
+      try {
+        content = fs.readFileSync(filePath, 'utf8');
+      } catch (error) {
+        logger.warn(`Unable to inspect TypeScript source ${filePath}: ${error instanceof Error ? error.message : String(error)}`);
+        return false;
+      }
     }
 
     const code = this.stripCommentsAndStrings(content);
@@ -460,9 +488,12 @@ export class ViteConfigBuilder {
   /* FULL BUILD                                         */
   /* -------------------------------------------------- */
 
-  createViteConfig(entryFiles?: string[]): InlineConfig {
+  createViteConfig(
+    entryFiles?: string[],
+    preloadedSources?: ReadonlyMap<string, string>,
+  ): InlineConfig {
     const files = entryFiles && entryFiles.length > 0 ? entryFiles : this.discoverFilesSync();
-    this.inputMap = this.buildInputMap(files);
+    this.inputMap = this.buildInputMap(files, preloadedSources);
     this.setKnownOutputNames(files);
 
     return this.finalizeConfig(
@@ -476,6 +507,7 @@ export class ViteConfigBuilder {
           ),
         ),
       ),
+      preloadedSources,
     );
   }
 
@@ -487,9 +519,10 @@ export class ViteConfigBuilder {
   createViteConfigForEntries(
     entryFiles: string[],
     knownFiles: string[] = entryFiles,
+    preloadedSources?: ReadonlyMap<string, string>,
   ): InlineConfig {
     this.setKnownOutputNames(knownFiles);
-    this.inputMap = this.buildInputMap(entryFiles);
+    this.inputMap = this.buildInputMap(entryFiles, preloadedSources);
 
     return this.finalizeConfig(
       this.normalizeGeneratedOutput(
@@ -502,6 +535,7 @@ export class ViteConfigBuilder {
           ),
         ),
       ),
+      preloadedSources,
     );
   }
 
@@ -559,14 +593,58 @@ export class ViteConfigBuilder {
   /* Final config invariants                            */
   /* -------------------------------------------------- */
 
-  private finalizeConfig(config: InlineConfig): InlineConfig {
-    return {
+  private matchesExternalOption(option: unknown, id: string, importer?: string): boolean {
+    if (Array.isArray(option)) {
+      return option.some((entry) => this.matchesExternalOption(entry, id, importer));
+    }
+    if (typeof option === 'string') return option === id;
+    if (option instanceof RegExp) return option.test(id);
+    if (typeof option === 'function') {
+      return Boolean((option as (id: string, importer?: string) => unknown)(id, importer));
+    }
+    return false;
+  }
+
+  private finalizeConfig(
+    config: InlineConfig,
+    preloadedSources?: ReadonlyMap<string, string>,
+  ): InlineConfig {
+    const rolldownOptions = config.build?.rolldownOptions;
+    const userExternal = (rolldownOptions as any)?.external;
+    const external =
+      rolldownOptions && this.config.browser === 'node'
+        ? (id: string, importer?: string) =>
+            this.isNodeExternal(id) ||
+            this.matchesExternalOption(userExternal, id, importer)
+        : userExternal;
+    const normalizedConfig: InlineConfig = {
       ...config,
+      ...(rolldownOptions
+        ? {
+            build: {
+              ...config.build,
+              rolldownOptions: {
+                ...rolldownOptions,
+                ...(external !== undefined ? { external } : {}),
+              },
+            },
+          }
+        : {}),
+    };
+    return {
+      ...normalizedConfig,
+      // The browser test page and Jasmine assets are generated/served by
+      // Testify itself. Copying the consumer's public/ directory into the
+      // test bundle would add unrelated static assets to every build.
+      publicDir: false,
       // Keep helper resolution when consumers provide their own plugins.
       plugins: [
         this.localOutputExternalPlugin(),
         this.runtimeHelpersPlugin(),
-        ...(config.plugins ?? []),
+        ...(normalizedConfig.plugins ?? []),
+        ...(preloadedSources && preloadedSources.size > 0
+          ? [this.preloadedSourcesPlugin(preloadedSources)]
+          : []),
       ],
       // Testify renders build warnings/errors through its own logger and live
       // preparation surface. Vite must not print or clear the terminal itself,
