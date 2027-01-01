@@ -1,6 +1,6 @@
 import type { TestSelector } from './test-selection';
 import type { InlineConfig } from "vite";
-import type { RollupOptions, WarningHandlerWithDefault } from "rollup";
+import type { RolldownOptions, WarningHandlerWithDefault } from "rolldown";
 
 export interface ImportEntry {
   name: string;
@@ -54,6 +54,6 @@ export interface ViteJasmineConfig {
 }
 
 // Type-safe Rollup options with onwarn handler
-export interface TypedRollupOptions extends Partial<RollupOptions> {
+export interface TypedRollupOptions extends Partial<RolldownOptions> {
   onwarn?: WarningHandlerWithDefault;
 }

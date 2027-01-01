@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import util from 'node:util';
-import { registerTestifyRelativeResolver } from './node-relative-resolver';
+import { registerNodeTypeScriptRuntime } from './node-ts-runtime';
 import { logger } from './logger';
 import { JasmineCLIMessages } from './log-messages';
 import { AwaitableJasmineConsoleReporter } from './jasmine-console-reporter';
@@ -19,7 +19,7 @@ import {
 const packageRequire = createRequire(import.meta.url);
 
 // Keep runtime imports opaque to Vite. These paths are selected at runtime and
-// must be handled by Node/tsx rather than Vite's browser preload transform.
+// must be handled by Node rather than Vite's browser preload transform.
 const nativeImport = new Function(
   'specifier',
   'return import(specifier);',
@@ -51,7 +51,7 @@ function printHelp(): void {
   logger.println('  --stop-on-fail       Stop on first expectation failure');
   logger.println('  --help               Show this help');
   logger.println('');
-  logger.println('TypeScript specs are loaded through tsx using the nearest tsconfig.json.');
+  logger.println('TypeScript specs are loaded through Node.js module hooks using Oxc and the nearest tsconfig.json.');
   logger.println('');
   logger.println('VS Code debug config name:');
   logger.println(`  ${jasmineVsCodeLaunchConfigName}`);
@@ -200,7 +200,7 @@ async function loadJasmine() {
 
 async function registerSpecRuntime(
   specPath: string,
-): Promise<() => Promise<void>> {
+): Promise<() => Promise<void> | void> {
   const tsconfig =
     findNearestTsconfig(
       path.dirname(
@@ -208,39 +208,9 @@ async function registerSpecRuntime(
       ),
     );
 
-  type TsxRegister = (
-    options: {
-      tsconfig: string | false;
-    },
-  ) =>
-    | (() => void)
-    | (() => Promise<void>);
-
-  const tsxApi =
-    await nativeImport(
-      'tsx/esm/api',
-    ) as {
-      register: TsxRegister;
-    };
-
-  // Register tsx first. It installs its own CommonJS resolver; Testify then
-  // wraps that resolver to add bundler-style relative path compatibility.
-  const unregisterTsx =
-    tsxApi.register({
-      tsconfig:
-        tsconfig ?? false,
-    });
-
-  const unregisterRelativeResolver =
-    registerTestifyRelativeResolver();
-
-  return async () => {
-    try {
-      unregisterRelativeResolver();
-    } finally {
-      await unregisterTsx();
-    }
-  };
+  return registerNodeTypeScriptRuntime({
+    tsconfig,
+  });
 }
 
 async function loadSpec(specPath: string): Promise<void> {

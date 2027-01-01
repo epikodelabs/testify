@@ -187,7 +187,7 @@ node --enable-source-maps \
   --file ./tests/example.spec.ts
 ```
 
-Set breakpoints in VS Code and press F5. Testify uses `tsx` and the nearest TypeScript project configuration, including path aliases and relative TypeScript imports.
+Set breakpoints in VS Code and press F5. Testify uses Node.js module hooks with Oxc and the nearest TypeScript project configuration, including path aliases and relative TypeScript imports.
 
 The standalone `jasmine` CLI remains available for single-spec Node.js runs, and `npx jasmine init` writes or updates a separate **Debug current spec (jasmine)** entry:
 

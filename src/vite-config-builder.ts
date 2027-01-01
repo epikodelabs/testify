@@ -5,7 +5,7 @@ import { builtinModules, createRequire } from 'node:module';
 import { globSync } from 'glob';
 import picomatch from 'picomatch';
 import { InlineConfig, type Plugin } from 'vite';
-import type { WarningHandlerWithDefault } from 'rollup';
+import type { WarningHandlerWithDefault } from 'rolldown';
 import { ViteJasmineConfig } from './vite-jasmine-config';
 import { norm, splitTestFileName } from './utils';
 import JSONCleaner from './json-cleaner';
@@ -396,7 +396,6 @@ export class ViteConfigBuilder {
         warn(warning);
       };
 
-      const tsconfigData = this.loadResolvedTsconfigData();
       const isNodeTarget = this.config.browser === 'node';
 
       return {
@@ -463,10 +462,8 @@ export class ViteConfigBuilder {
               : {}),
           },
         },
-        esbuild: {
+        oxc: {
           target: this.config.viteBuildOptions?.target ?? 'es2022',
-          keepNames: false,
-          tsconfigRaw: tsconfigData ? { compilerOptions: tsconfigData.compilerOptions } : undefined,
         },
         define: {
           'process.env.NODE_ENV': '"test"',

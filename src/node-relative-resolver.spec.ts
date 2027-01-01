@@ -15,6 +15,7 @@ describe('node relative resolver', () => {
     fs.writeFileSync(path.join(root, 'tests', 'helper.ts'), '');
     fs.writeFileSync(path.join(root, 'lib', 'bind-form.ts'), '');
     fs.writeFileSync(path.join(root, 'lib', 'index.ts'), '');
+    fs.writeFileSync(path.join(root, 'lib', 'esm.ts'), '');
   });
 
   afterEach(() => {
@@ -38,6 +39,14 @@ describe('node relative resolver', () => {
 
     expect(resolveRelativePath('../lib', parent)).toBe(
       path.join(root, 'lib', 'index.ts'),
+    );
+  });
+
+  it('rewrites .js imports from TypeScript importers to .ts sources', () => {
+    const parent = path.join(root, 'tests', 'example.spec.ts');
+
+    expect(resolveRelativePath('../lib/esm.js', parent)).toBe(
+      path.join(root, 'lib', 'esm.ts'),
     );
   });
 
