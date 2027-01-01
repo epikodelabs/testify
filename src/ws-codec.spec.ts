@@ -26,11 +26,21 @@ describe('WebSocket codec', () => {
     expect(decodeWebSocketMessage(Buffer.from(encoded))).toEqual({ type: 'jasmineStarted' });
   });
 
-  it('splits strings that exceed the Jeronimo string frame limit', () => {
+  it('truncates strings to the Jeronimo uint16 string limit', () => {
     const large = 'x'.repeat(200_000);
     const message = { type: 'hmr:update', data: { content: large } };
     const decoded = decodeWebSocketMessage(encodeWebSocketMessage(message));
-    expect(decoded.data.content).toBe(large);
+    expect(decoded.data.content.length).toBe(0xffff);
+    expect(decoded.data.content).toBe('x'.repeat(0xffff));
+  });
+
+  it('does not split a multibyte character when truncating', () => {
+    const large = '€'.repeat(30_000);
+    const decoded = decodeWebSocketMessage(
+      encodeWebSocketMessage({ type: 'hmr:update', data: { content: large } }),
+    );
+    expect(decoded.data.content).toBe('€'.repeat(Math.floor(0xffff / 3)));
+    expect(Buffer.byteLength(decoded.data.content, 'utf8')).toBeLessThanOrEqual(0xffff);
   });
 
   it('sanitizes functions and cycles before encoding', () => {

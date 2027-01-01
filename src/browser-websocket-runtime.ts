@@ -16,24 +16,24 @@ export function getBrowserWebSocketReporterScript(
   return `
 ${getBrowserJeronimoRuntimeSource()}
 
-const __testifyJeronimoLargeStringBytes = 60000;
-const __testifyJeronimoStringChunkBytes = 500000;
-const __testifyJeronimoBinaryStringMarker = '__testify_jeronimo_binary_string__';
+const __testifyJeronimoMaxStringBytes = 0xffff;
+const __testifyJeronimoMaxStringWithoutEncoding = Math.floor(__testifyJeronimoMaxStringBytes / 3);
 const __testifyJeronimoEncoder = new TextEncoder();
 const __testifyJeronimoDecoder = new TextDecoder();
 
-function prepareForJeronimo(value, ancestors) {
-  if (typeof value === 'string') {
-    const bytes = __testifyJeronimoEncoder.encode(value);
-    if (bytes.byteLength <= __testifyJeronimoLargeStringBytes) return value;
-    const chunks = [];
-    for (let offset = 0; offset < bytes.byteLength; offset += __testifyJeronimoStringChunkBytes) {
-      chunks.push(bytes.slice(offset, offset + __testifyJeronimoStringChunkBytes));
-    }
-    const wrapped = {};
-    wrapped[__testifyJeronimoBinaryStringMarker] = chunks;
-    return wrapped;
+function truncateForJeronimo(value) {
+  if (value.length <= __testifyJeronimoMaxStringWithoutEncoding) return value;
+  const bytes = __testifyJeronimoEncoder.encode(value);
+  if (bytes.byteLength <= __testifyJeronimoMaxStringBytes) return value;
+  let end = __testifyJeronimoMaxStringBytes;
+  while (end > 0 && (bytes[end] & 0xc0) === 0x80) {
+    end -= 1;
   }
+  return __testifyJeronimoDecoder.decode(bytes.subarray(0, end));
+}
+
+function prepareForJeronimo(value, ancestors) {
+  if (typeof value === 'string') return truncateForJeronimo(value);
   if (typeof value === 'function') return undefined;
   if (value === null || typeof value !== 'object') return value;
   if (value instanceof Date || ArrayBuffer.isView(value)) return value;
@@ -74,23 +74,6 @@ function restoreFromJeronimo(value) {
   }
   if (value instanceof Set) {
     return new Set(Array.from(value, restoreFromJeronimo));
-  }
-  const keys = Object.keys(value);
-  if (keys.length === 1 && keys[0] === __testifyJeronimoBinaryStringMarker) {
-    const chunks = value[keys[0]];
-    if (Array.isArray(chunks)) {
-      const byteChunks = chunks.map((chunk) =>
-        chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk)
-      );
-      const total = byteChunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
-      const combined = new Uint8Array(total);
-      let offset = 0;
-      for (const chunk of byteChunks) {
-        combined.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
-      return __testifyJeronimoDecoder.decode(combined);
-    }
   }
   const restored = {};
   for (const [key, item] of Object.entries(value)) {

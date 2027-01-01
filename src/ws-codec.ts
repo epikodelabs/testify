@@ -1,22 +1,24 @@
 import { decode, encode } from '@epikodelabs/jeronimo';
 
-const LARGE_STRING_BYTES = 60_000;
-const STRING_CHUNK_BYTES = 500_000;
-const BINARY_STRING_MARKER = '__testify_jeronimo_binary_string__';
-
+// Jeronimo stores string lengths as uint16 byte lengths (max 65535 bytes).
+const JERONIMO_MAX_STRING_BYTES = 0xffff;
+const MAX_STRING_WITHOUT_ENCODING = Math.floor(JERONIMO_MAX_STRING_BYTES / 3);
 const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder();
 
-function prepareForJeronimo(value: unknown, ancestors: Set<object>): unknown {
-  if (typeof value === 'string') {
-    const bytes = utf8Encoder.encode(value);
-    if (bytes.byteLength <= LARGE_STRING_BYTES) return value;
-    const chunks: Uint8Array[] = [];
-    for (let offset = 0; offset < bytes.byteLength; offset += STRING_CHUNK_BYTES) {
-      chunks.push(bytes.slice(offset, offset + STRING_CHUNK_BYTES));
-    }
-    return { [BINARY_STRING_MARKER]: chunks };
+function truncateForJeronimo(value: string): string {
+  if (value.length <= MAX_STRING_WITHOUT_ENCODING) return value;
+  const bytes = utf8Encoder.encode(value);
+  if (bytes.byteLength <= JERONIMO_MAX_STRING_BYTES) return value;
+  let end = JERONIMO_MAX_STRING_BYTES;
+  while (end > 0 && (bytes[end] & 0xc0) === 0x80) {
+    end -= 1;
   }
+  return utf8Decoder.decode(bytes.subarray(0, end));
+}
+
+function prepareForJeronimo(value: unknown, ancestors: Set<object>): unknown {
+  if (typeof value === 'string') return truncateForJeronimo(value);
   if (typeof value === 'function') return undefined;
   if (value === null || typeof value !== 'object') return value;
   if (value instanceof Date || ArrayBuffer.isView(value)) return value;
@@ -66,26 +68,6 @@ function restoreFromJeronimo(value: unknown): unknown {
   }
 
   const record = value as Record<string, unknown>;
-  const keys = Object.keys(record);
-  if (keys.length === 1 && keys[0] === BINARY_STRING_MARKER) {
-    const chunks = record[BINARY_STRING_MARKER];
-    if (Array.isArray(chunks)) {
-      const byteChunks = chunks.map((chunk) =>
-        chunk instanceof Uint8Array
-          ? chunk
-          : new Uint8Array(chunk as ArrayBufferLike),
-      );
-      const total = byteChunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
-      const combined = new Uint8Array(total);
-      let offset = 0;
-      for (const chunk of byteChunks) {
-        combined.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
-      return utf8Decoder.decode(combined);
-    }
-  }
-
   const restored: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(record)) {
     restored[key] = restoreFromJeronimo(item);

@@ -71,6 +71,17 @@ describe('Browser WebSocket runtime', () => {
     );
   });
 
+  it('truncates oversized strings before Jeronimo encoding', () => {
+    const source = getBrowserWebSocketReporterScript({
+      initialSeed: 0,
+      initialRandom: false,
+    });
+
+    expect(source).toContain('truncateForJeronimo');
+    expect(source).toContain('0xffff');
+    expect(source).not.toContain('__testify_jeronimo_binary_string__');
+  });
+
   it('distinguishes empty suites from specs when building the catalog', () => {
     const source = getBrowserWebSocketReporterScript({
       initialSeed: 0,
