@@ -3,9 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { EXIT_CODES } from './exit-codes';
 import { logger } from './logger';
-import { ViteJasmineRunner } from './vite-jasmine-runner';
+import { BrowserRunner } from './browser-runner';
 
-describe('ViteJasmineRunner browser result cache fast path', () => {
+describe('BrowserRunner browser result cache fast path', () => {
   it('replays fully cached browser specs without preparing the browser', async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-browser-cache-'));
     const previousCwd = process.cwd();
@@ -44,7 +44,7 @@ describe('ViteJasmineRunner browser result cache fast path', () => {
       process.chdir(directory);
 
       const createRunner = () =>
-        new ViteJasmineRunner({
+        new BrowserRunner({
           browser: 'chrome',
           headless: true,
           outDir,
@@ -134,7 +134,7 @@ describe('ViteJasmineRunner browser result cache fast path', () => {
       process.chdir(directory);
 
       const createRunner = () =>
-        new ViteJasmineRunner({
+        new BrowserRunner({
           browser: 'chrome',
           headless: true,
           outDir,
@@ -224,7 +224,7 @@ describe('ViteJasmineRunner browser result cache fast path', () => {
       process.chdir(directory);
 
       const createRunner = () =>
-        new ViteJasmineRunner({
+        new BrowserRunner({
           browser: 'chrome',
           headless: true,
           outDir,
@@ -307,7 +307,7 @@ describe('ViteJasmineRunner browser result cache fast path', () => {
       process.chdir(directory);
 
       const createRunner = () =>
-        new ViteJasmineRunner({
+        new BrowserRunner({
           browser: 'node',
           headless: true,
           outDir,

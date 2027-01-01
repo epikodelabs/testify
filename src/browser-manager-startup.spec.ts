@@ -2,8 +2,8 @@ import {
   BrowserManager,
 } from './browser-manager';
 import type {
-  ViteJasmineConfig,
-} from './vite-jasmine-config';
+  RunnerConfig,
+} from './runner-config';
 import { logger } from './logger';
 import { EXIT_CODES } from './exit-codes';
 
@@ -12,7 +12,7 @@ describe('BrowserManager headed startup', () => {
     return new BrowserManager({
       browser: 'chrome',
       headless: false,
-    } as ViteJasmineConfig);
+    } as RunnerConfig);
   }
 
   it('classifies browser launch failures as configuration errors', async () => {
@@ -156,7 +156,7 @@ describe('BrowserManager headed startup', () => {
           timeout: 1000,
         },
       },
-    } as ViteJasmineConfig);
+    } as RunnerConfig);
 
     const handlers = new Map<string, (...args: any[]) => void>();
     const probeOptions: any[] = [];
@@ -216,7 +216,7 @@ describe('BrowserManager headed startup', () => {
           timeout: 1000,
         },
       },
-    } as ViteJasmineConfig);
+    } as RunnerConfig);
 
     const handlers = new Map<string, (...args: any[]) => void>();
     const sessionFailure =

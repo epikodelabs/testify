@@ -1,11 +1,11 @@
 import { IstanbulInstrumenter } from './istanbul-instrumenter';
-import type { ViteJasmineConfig } from './vite-jasmine-config';
+import type { RunnerConfig } from './runner-config';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
 describe('IstanbulInstrumenter', () => {
-  const config = (outDir: string): ViteJasmineConfig => ({
+  const config = (outDir: string): RunnerConfig => ({
     srcDirs: ['src'],
     testDirs: ['tests'],
     exclude: [],

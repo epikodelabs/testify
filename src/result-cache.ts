@@ -5,7 +5,7 @@ import { hashBuffer } from './file-hash';
 import { logger } from './logger';
 import { formatDurationWithUnit, norm, parseDurationWithUnit } from './utils';
 import type { ExecutionSpecResult } from './execution-result';
-import type { ViteJasmineConfig } from './vite-jasmine-config';
+import type { RunnerConfig } from './runner-config';
 
 export const RESULT_CACHE_FILE_NAME = '.testify-result-cache.json';
 export const RESULT_CACHE_VERSION = 4;
@@ -100,7 +100,7 @@ export function getActiveResultCachePath(outDir: string): string {
   return getLatestResultCachePath(outDir) ?? getResultCachePath(outDir);
 }
 
-export function isResultCacheEnabled(config: ViteJasmineConfig): boolean {
+export function isResultCacheEnabled(config: RunnerConfig): boolean {
   return (
     !config.coverage &&
     !config.watch &&
@@ -108,7 +108,7 @@ export function isResultCacheEnabled(config: ViteJasmineConfig): boolean {
   );
 }
 
-export function createResultCacheSignature(config: ViteJasmineConfig): string {
+export function createResultCacheSignature(config: RunnerConfig): string {
   const browser = config.browser ?? 'chrome';
   const mode =
     browser === 'node'

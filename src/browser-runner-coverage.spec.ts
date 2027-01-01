@@ -1,13 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-describe('ViteJasmineRunner coverage boundary', () => {
+describe('BrowserRunner coverage boundary', () => {
   it('uses CoverageHost instead of constructing coverage generators inline', () => {
     const source =
       fs.readFileSync(
         path.resolve(
           process.cwd(),
-          'src/vite-jasmine-runner.ts',
+          'src/browser-runner.ts',
         ),
         'utf8',
       );

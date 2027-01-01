@@ -1,4 +1,4 @@
-import { ViteJasmineConfig } from "./vite-jasmine-config";
+import { RunnerConfig } from "./runner-config";
 import * as fs from 'node:fs';
 import path from 'node:path';
 import { createInstrumenter } from "istanbul-lib-instrument";
@@ -15,9 +15,9 @@ export interface InstrumentationResult {
 }
 
 export class IstanbulInstrumenter {
-  private config: ViteJasmineConfig;
+  private config: RunnerConfig;
 
-  constructor(config: ViteJasmineConfig) {
+  constructor(config: RunnerConfig) {
     this.config = config;
   }
 

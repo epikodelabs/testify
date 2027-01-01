@@ -23,7 +23,7 @@ describe('Playground session exit host command', () => {
     const source = fs.readFileSync(
       path.resolve(
         process.cwd(),
-        'src/vite-jasmine-runner.ts',
+        'src/browser-runner.ts',
       ),
       'utf8',
     );

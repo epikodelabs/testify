@@ -6,7 +6,7 @@ import { globSync } from 'glob';
 import picomatch from 'picomatch';
 import { InlineConfig, type Plugin } from 'vite';
 import type { WarningHandlerWithDefault } from 'rolldown';
-import { ViteJasmineConfig } from './vite-jasmine-config';
+import { RunnerConfig } from './runner-config';
 import { norm, splitTestFileName } from './utils';
 import JSONCleaner from './json-cleaner';
 import { logger } from './logger';
@@ -54,7 +54,7 @@ export class ViteConfigBuilder {
     '.turbo'
   ]);
 
-  constructor(private readonly config: ViteJasmineConfig) {}
+  constructor(private readonly config: RunnerConfig) {}
 
   /* -------------------------------------------------- */
   /* Helpers                                            */

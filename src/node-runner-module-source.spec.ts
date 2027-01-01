@@ -2,8 +2,8 @@ import {
   createNodeRunnerModuleSource,
 } from './node-runner-module-source';
 import type {
-  ViteJasmineConfig,
-} from './vite-jasmine-config';
+  RunnerConfig,
+} from './runner-config';
 
 describe('Node runner module source', () => {
   it('generates a planned Node runner', () => {
@@ -22,7 +22,7 @@ describe('Node runner module source', () => {
                 false,
             },
           },
-        } as unknown as ViteJasmineConfig,
+        } as unknown as RunnerConfig,
       });
 
     expect(source).toContain(
@@ -59,7 +59,7 @@ describe('Node runner module source', () => {
               timeout: 7500,
             },
           },
-        } as unknown as ViteJasmineConfig,
+        } as unknown as RunnerConfig,
       });
 
     expect(source).toContain(
@@ -82,7 +82,7 @@ describe('Node runner module source', () => {
                 false,
             },
           },
-        } as unknown as ViteJasmineConfig,
+        } as unknown as RunnerConfig,
       });
 
     expect(source).not.toContain(
@@ -105,7 +105,7 @@ describe('Node runner module source', () => {
                 false,
             },
           },
-        } as unknown as ViteJasmineConfig,
+        } as unknown as RunnerConfig,
       });
 
     expect(source).not.toContain(
@@ -144,7 +144,7 @@ describe('Node runner module source', () => {
                 false,
             },
           },
-        } as unknown as ViteJasmineConfig,
+        } as unknown as RunnerConfig,
       });
 
     expect(source).not.toContain(
@@ -179,7 +179,7 @@ describe('Node runner module source', () => {
                 false,
             },
           },
-        } as unknown as ViteJasmineConfig,
+        } as unknown as RunnerConfig,
       });
 
     expect(source).toContain(

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { hashBuffer, hashFile } from './file-hash';
 import { logger } from './logger';
 import { getTestifyVersion } from './testify-version';
-import type { ViteJasmineConfig } from './vite-jasmine-config';
+import type { RunnerConfig } from './runner-config';
 
 export const BUILD_CACHE_FILE_NAME = '.testify-build-cache.json';
 // v2 adds outputHash: without a content hash of the emitted artifact, an
@@ -110,7 +110,7 @@ function fileFingerprint(filePath: string): string {
   }
 }
 
-export function createBuildCacheSignature(config: ViteJasmineConfig): string {
+export function createBuildCacheSignature(config: RunnerConfig): string {
   const viteConfig = trySerialize(config.viteConfig ?? null);
   if (viteConfig === null) {
     // Non-serializable user configs cannot be compared reliably across runs.

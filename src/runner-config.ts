@@ -7,7 +7,7 @@ export interface ImportEntry {
   path: string;
 }
 
-export interface ViteJasmineConfig {
+export interface RunnerConfig {
   srcDirs: string[];
   testDirs: string[];
   exclude: string[];

@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { ViteJasmineConfig } from "./vite-jasmine-config";
+import { RunnerConfig } from "./runner-config";
 import { norm } from './utils';
 import JSONCleaner from './json-cleaner';
 import { logger } from './logger';
@@ -8,7 +8,7 @@ import { ExitCodeError, EXIT_CODES } from './exit-codes';
 import { ConfigMessages } from './log-messages';
 
 export class ConfigManager {
-  static ensureConfigExists(configPath?: string): ViteJasmineConfig {
+  static ensureConfigExists(configPath?: string): RunnerConfig {
     const jsonPath = norm(configPath || path.resolve(process.cwd(), 'testify.json'));
     const cleaner = new JSONCleaner();
 
@@ -38,7 +38,7 @@ export class ConfigManager {
     return defaultConfig;
   }
 
-  static createDefaultConfig(): ViteJasmineConfig {
+  static createDefaultConfig(): RunnerConfig {
     const configDir = norm(process.cwd()); // folder where testify.json will be located
 
     const rel = (p: string) => {
@@ -82,7 +82,7 @@ export class ConfigManager {
     };
   }
 
-  static initViteJasmineConfig(configPath?: string): void {
+  static initRunnerConfig(configPath?: string): void {
     const jsonPath = norm(configPath || path.resolve(process.cwd(), 'testify.json'));
 
     if (fs.existsSync(jsonPath)) {
@@ -102,7 +102,7 @@ export class ConfigManager {
     logger.println(ConfigMessages.generatedDefaultConfig(jsonPath));
   }
 
-  static loadViteJasmineBrowserConfig(configPath?: string): ViteJasmineConfig {
+  static loadRunnerConfig(configPath?: string): RunnerConfig {
     return this.ensureConfigExists(configPath);
   }
 }

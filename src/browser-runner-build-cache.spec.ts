@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ViteJasmineRunner } from './vite-jasmine-runner';
+import { BrowserRunner } from './browser-runner';
 import { logger } from './logger';
 import type { BuildCacheManifest } from './build-cache';
 
-describe('ViteJasmineRunner build cache', () => {
+describe('BrowserRunner build cache', () => {
   it('recompiles only files whose CRC changed', async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-runner-cache-'));
     const previousCwd = process.cwd();
@@ -43,7 +43,7 @@ describe('ViteJasmineRunner build cache', () => {
       process.chdir(directory);
 
       const createRunner = (overrides: Record<string, unknown> = {}) =>
-        new ViteJasmineRunner({
+        new BrowserRunner({
           browser: 'node',
           headless: true,
           outDir,

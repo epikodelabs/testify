@@ -2,11 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { RunnerMessages } from './log-messages';
 
-describe('ViteJasmineRunner empty test discovery UX', () => {
+describe('BrowserRunner empty test discovery UX', () => {
   const source = fs.readFileSync(
     path.resolve(
       process.cwd(),
-      'src/vite-jasmine-runner.ts',
+      'src/browser-runner.ts',
     ),
     'utf8',
   );

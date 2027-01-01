@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
 import { extname } from 'node:path';
-import { ViteJasmineConfig } from './vite-jasmine-config';
+import { RunnerConfig } from './runner-config';
 import { EXIT_CODES, ExitCodeError } from './exit-codes';
 import { norm } from './utils';
 import { logger } from './logger';
@@ -248,7 +248,7 @@ export class HttpServerManager {
   private starting: Promise<http.Server> | null = null;
   private cancelStart: (() => void) | null = null;
 
-  constructor(private config: ViteJasmineConfig) {}
+  constructor(private config: RunnerConfig) {}
 
   private createHttpServer(): http.Server {
     const outDir = path.resolve(this.config.outDir);

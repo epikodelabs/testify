@@ -2,7 +2,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import { findSpecFileMatches, resolveSpecFiles } from './spec-file-selection';
-import { ViteJasmineRunner } from './vite-jasmine-runner';
+import { BrowserRunner } from './browser-runner';
 import { HmrManager } from './hmr-manager';
 import { NodeArtifactHost } from './node-artifact-host';
 import { EXIT_CODES } from './exit-codes';
@@ -63,7 +63,7 @@ describe('Spec file selection', () => {
     spyOn(logger, 'error');
     spyOn(logger, 'printlnRaw');
     for (const selector of ['login.spec.ts', 'src/forms/login.spec.ts']) {
-      const runner = new ViteJasmineRunner({ browser: 'node', fileFilter: selector } as any);
+      const runner = new BrowserRunner({ browser: 'node', fileFilter: selector } as any);
       const internal = runner as any;
       spyOn(internal.fileDiscovery, 'discoverSources').and.resolveTo({ srcFiles: [], specFiles: files });
       spyOn(internal.fileDiscovery, 'discoverAllSources').and.resolveTo({ srcFiles: [], specFiles: files });
@@ -81,7 +81,7 @@ describe('Spec file selection', () => {
     spyOn(logger, 'error');
     const listed = spyOn(logger, 'printlnRaw');
     const preparation = spyOn(logger, 'preparationStart');
-    const runner = new ViteJasmineRunner({ browser: 'node', fileFilter: 'login.spec.ts' } as any);
+    const runner = new BrowserRunner({ browser: 'node', fileFilter: 'login.spec.ts' } as any);
     const internal = runner as any;
     const scan = spyOn(internal.fileDiscovery, 'discoverAllSources').and.resolveTo({ srcFiles: [], specFiles: files });
     spyOn(internal.fileDiscovery, 'discoverSources').and.resolveTo({ srcFiles: [], specFiles: files });
@@ -99,7 +99,7 @@ describe('Spec file selection', () => {
     it(`${watch ? 'rejects watch mode for' : 'switches to Node for'} matching Node-only specs`, async () => {
       spyOn(logger, 'error');
       spyOn(logger, 'printlnRaw');
-      const runner = new ViteJasmineRunner({ browser: 'chrome', watch, fileFilter: 'login.spec.ts' } as any);
+      const runner = new BrowserRunner({ browser: 'chrome', watch, fileFilter: 'login.spec.ts' } as any);
       const internal = runner as any;
       spyOn(internal.fileDiscovery, 'discoverSources').and.callFake(async () => ({
         srcFiles: [], specFiles: internal.config.browser === 'node' ? files : [files[0]],

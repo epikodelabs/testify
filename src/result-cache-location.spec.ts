@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ViteJasmineRunner } from './vite-jasmine-runner';
+import { BrowserRunner } from './browser-runner';
 import {
   getResultCacheDisplayPath,
   isResultCacheFileName,
@@ -27,7 +27,7 @@ describe('Result cache location', () => {
       const lockFilePath = path.join(outDir, '.testify-1234.pid');
       fs.writeFileSync(lockFilePath, '1234');
 
-      const runner = new ViteJasmineRunner({
+      const runner = new BrowserRunner({
         browser: 'node',
         headless: true,
         outDir,

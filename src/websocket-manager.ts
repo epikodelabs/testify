@@ -6,7 +6,7 @@ import { decodeWebSocketMessage, encodeWebSocketMessage } from './ws-codec';
 import { Reporter } from './compound-reporter';
 import { HmrManager, HmrUpdate } from './hmr-manager';
 import { FileDiscoveryService } from './file-discovery-service';
-import { ViteJasmineConfig } from './vite-jasmine-config';
+import { RunnerConfig } from './runner-config';
 import path from 'node:path';
 import { logger } from './logger';
 import { WebSocketMessages } from './log-messages';
@@ -26,7 +26,7 @@ export class WebSocketManager extends EventEmitter {
   /** True when the page reported that its selector matched zero specs. */
   selectorMatchedNothing: boolean = false;
 
-  constructor(private fileDiscovery: FileDiscoveryService, private config: ViteJasmineConfig, private server: http.Server, private reporter: Reporter) {
+  constructor(private fileDiscovery: FileDiscoveryService, private config: RunnerConfig, private server: http.Server, private reporter: Reporter) {
     super();
     this.createWebSocketServer();
   }

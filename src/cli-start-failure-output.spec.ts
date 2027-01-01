@@ -34,7 +34,7 @@ describe('Testify CLI start-failure reporting', () => {
     // Suppression keeps the shared logger singleton state-free: the run below
     // must not leave an open preparation card buffering later suite output.
     (globalThis as any).__testifySuppressLogs = true;
-    spyOn(ConfigManager, 'loadViteJasmineBrowserConfig').and.returnValue({
+    spyOn(ConfigManager, 'loadRunnerConfig').and.returnValue({
       srcDirs: ['./src'],
       testDirs: ['./tests'],
       exclude: [],
@@ -61,7 +61,7 @@ describe('Testify CLI start-failure reporting', () => {
 
   it('flushes the buffered preparation card when the runner start fails', async () => {
     process.argv = ['node', 'testify'];
-    spyOn(cliDependencies, 'createViteJasmineRunner').and.returnValue({
+    spyOn(cliDependencies, 'createBrowserRunner').and.returnValue({
       selectSpecFiles: async () => {},
       start: async () => {
         throw new ExitCodeError(EXIT_CODES.INTERNAL_ERROR, 'simulated build failure');
@@ -82,7 +82,7 @@ describe('Testify CLI start-failure reporting', () => {
 
   it('does not re-log a failure the runner already reported into the card', async () => {
     process.argv = ['node', 'testify'];
-    spyOn(cliDependencies, 'createViteJasmineRunner').and.returnValue({
+    spyOn(cliDependencies, 'createBrowserRunner').and.returnValue({
       selectSpecFiles: async () => {},
       start: async () => {
         throw new ExitCodeError(EXIT_CODES.INTERNAL_ERROR, 'simulated build failure');
@@ -108,7 +108,7 @@ describe('Testify CLI start-failure reporting', () => {
     const events = ['SIGINT', 'SIGTERM', 'exit'] as const;
     const before = events.map(event => process.listenerCount(event));
     const cleanup = jasmine.createSpy('cleanup').and.resolveTo();
-    spyOn(cliDependencies, 'createViteJasmineRunner').and.returnValue({
+    spyOn(cliDependencies, 'createBrowserRunner').and.returnValue({
       selectSpecFiles: async () => {},
       start: async () => { throw new Error('failed startup'); }, cleanup,
     } as any);
@@ -127,7 +127,7 @@ describe('Testify CLI start-failure reporting', () => {
     const events: string[] = [];
     let choose!: () => void;
     const selected = new Promise<void>(resolve => { choose = resolve; });
-    spyOn(cliDependencies, 'createViteJasmineRunner').and.returnValue({
+    spyOn(cliDependencies, 'createBrowserRunner').and.returnValue({
       selectSpecFiles: async () => { await selected; events.push('selection'); },
       start: async () => { events.push('execution'); return 0; },
       cleanup: async () => {},
@@ -145,7 +145,7 @@ describe('Testify CLI start-failure reporting', () => {
 
   it('rejects unmatched files without beginning preparation or acquiring a lock', async () => {
     process.argv = ['node', 'testify', '--file', 'login.spec.ts'];
-    spyOn(cliDependencies, 'createViteJasmineRunner').and.returnValue({
+    spyOn(cliDependencies, 'createBrowserRunner').and.returnValue({
       selectSpecFiles: async () => { throw new ExitCodeError(EXIT_CODES.INVALID_USAGE, 'No spec file matches'); },
     } as any);
     const preparation = spyOn(logger, 'preparationStart');

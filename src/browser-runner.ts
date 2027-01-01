@@ -12,7 +12,7 @@ import { HttpServerManager } from './http-server-manager';
 import { NodeTestRunner } from './node-test-runner';
 import { runNodeCli } from './node-cli-runner';
 import { ViteConfigBuilder } from './vite-config-builder';
-import { ViteJasmineConfig } from './vite-jasmine-config';
+import { RunnerConfig } from './runner-config';
 import { ConsoleReporter } from './console-reporter';
 import { IstanbulInstrumenter } from './istanbul-instrumenter';
 import { WebSocketManager } from './websocket-manager';
@@ -65,9 +65,9 @@ const { build: viteBuild } = await import('vite');
 
 type PreprocessResult = 'built' | 'no-specs';
 
-export class ViteJasmineRunner extends EventEmitter {
+export class BrowserRunner extends EventEmitter {
   private viteCache: any = null;
-  private config: ViteJasmineConfig;
+  private config: RunnerConfig;
   private fileDiscovery: FileDiscoveryService;
   private viteConfigBuilder: ViteConfigBuilder;
   private htmlGenerator: HtmlGenerator;
@@ -360,7 +360,7 @@ export class ViteJasmineRunner extends EventEmitter {
     }
   }
   
-  constructor(config: ViteJasmineConfig) {
+  constructor(config: RunnerConfig) {
     super();
 
     const configuredJasmineEnv = config.jasmineConfig?.env ?? {};
@@ -1016,7 +1016,7 @@ export class ViteJasmineRunner extends EventEmitter {
     if (this.started) {
       throw new ExitCodeError(
         EXIT_CODES.INVALID_USAGE,
-        'ViteJasmineRunner.start()/watch() was already called; create a new runner for another run.',
+        'BrowserRunner.start()/watch() was already called; create a new runner for another run.',
       );
     }
     this.started = true;
@@ -1066,7 +1066,7 @@ export class ViteJasmineRunner extends EventEmitter {
     if (this.started) {
       throw new ExitCodeError(
         EXIT_CODES.INVALID_USAGE,
-        'ViteJasmineRunner.start()/watch() was already called; create a new runner for another run.',
+        'BrowserRunner.start()/watch() was already called; create a new runner for another run.',
       );
     }
     if (this.config.headless || this.config.browser === 'node') {

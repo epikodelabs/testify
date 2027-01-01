@@ -29,7 +29,7 @@ function stubSuccessfulRunner() {
     cleanup: async () => undefined,
     abort: () => 0,
   };
-  spyOn(cliDependencies, 'createViteJasmineRunner').and.callFake((config: any) => {
+  spyOn(cliDependencies, 'createBrowserRunner').and.callFake((config: any) => {
     capturedConfig = config;
     return fakeRunner;
   });
@@ -44,7 +44,7 @@ describe('Testify CLI flags', () => {
   beforeEach(() => {
     originalArgv = process.argv;
     process.setMaxListeners(50);
-    spyOn(ConfigManager, 'loadViteJasmineBrowserConfig').and.returnValue(baseConfig());
+    spyOn(ConfigManager, 'loadRunnerConfig').and.returnValue(baseConfig());
     spyOn(ProcessLock.prototype, 'acquire').and.resolveTo(undefined);
     spyOn(ProcessLock.prototype, 'releaseSync').and.stub();
     spyOn(ProcessLock.prototype, 'getPidFilePath').and.returnValue('testify.pid');
@@ -79,13 +79,13 @@ describe('Testify CLI flags', () => {
 
   it('accepts the init positional and initializes the project', async () => {
     process.argv = ['node', 'testify', 'init'];
-    spyOn(ConfigManager, 'initViteJasmineConfig');
+    spyOn(ConfigManager, 'initRunnerConfig');
     spyOn(ProjectSetup, 'configure');
 
     const exitCode = await CLIHandler.run();
 
     expect(exitCode).toBe(EXIT_CODES.SUCCESS);
-    expect(ConfigManager.initViteJasmineConfig).toHaveBeenCalledWith('testify.json');
+    expect(ConfigManager.initRunnerConfig).toHaveBeenCalledWith('testify.json');
     expect(ProjectSetup.configure).toHaveBeenCalledWith(process.cwd());
   });
 
@@ -103,7 +103,7 @@ describe('Testify CLI flags', () => {
 
     await CLIHandler.run();
 
-    expect(ConfigManager.loadViteJasmineBrowserConfig).toHaveBeenCalledWith('ci.testify.json');
+    expect(ConfigManager.loadRunnerConfig).toHaveBeenCalledWith('ci.testify.json');
   });
 
   it('does not print the visual banner for programmatic CLIHandler.run calls', async () => {
@@ -214,7 +214,7 @@ describe('Testify CLI flags', () => {
     spyOn(logger, 'error');
     process.argv = ['node', 'testify', '-w', '-b', 'node'];
     const { watch } = { watch: jasmine.createSpy('watch').and.resolveTo(0) };
-    spyOn(cliDependencies, 'createViteJasmineRunner').and.returnValue({
+    spyOn(cliDependencies, 'createBrowserRunner').and.returnValue({
       selectSpecFiles: async () => {},
       start: async () => 0,
       watch,
@@ -239,7 +239,7 @@ describe('Testify CLI flags', () => {
   });
 
   it('supports --headed as the opposite of --headless and overrides config headless', async () => {
-    (ConfigManager.loadViteJasmineBrowserConfig as jasmine.Spy).and.returnValue(
+    (ConfigManager.loadRunnerConfig as jasmine.Spy).and.returnValue(
       baseConfig({ headless: true }),
     );
     process.argv = ['node', 'testify', '--headed'];
@@ -251,7 +251,7 @@ describe('Testify CLI flags', () => {
   });
 
   it('supports explicit --headless over a headed config', async () => {
-    (ConfigManager.loadViteJasmineBrowserConfig as jasmine.Spy).and.returnValue(
+    (ConfigManager.loadRunnerConfig as jasmine.Spy).and.returnValue(
       baseConfig({ headless: false }),
     );
     process.argv = ['node', 'testify', '--headless'];

@@ -1,5 +1,5 @@
 import { BrowserPageBuilder } from './browser-page-builder';
-import type { ViteJasmineConfig } from './vite-jasmine-config';
+import type { RunnerConfig } from './runner-config';
 
 describe('BrowserPageBuilder', () => {
   const config = {
@@ -15,7 +15,7 @@ describe('BrowserPageBuilder', () => {
         stopSpecOnExpectationFailure: false,
       },
     },
-  } as unknown as ViteJasmineConfig;
+  } as unknown as RunnerConfig;
 
   it('passes static spec files into the static bootstrap', () => {
     const builder =

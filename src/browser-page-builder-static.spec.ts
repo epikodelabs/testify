@@ -5,8 +5,8 @@ import {
   getJasmineBrowserAssets,
 } from './jasmine-browser-assets';
 import type {
-  ViteJasmineConfig,
-} from './vite-jasmine-config';
+  RunnerConfig,
+} from './runner-config';
 
 describe('BrowserPageBuilder static reporter bridge', () => {
   it('includes the WebSocket reporter and static spec imports', () => {
@@ -29,7 +29,7 @@ describe('BrowserPageBuilder static reporter bridge', () => {
               false,
           },
         },
-      } as unknown as ViteJasmineConfig);
+      } as unknown as RunnerConfig);
 
     const html =
       builder.buildStatic([

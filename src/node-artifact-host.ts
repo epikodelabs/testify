@@ -7,8 +7,8 @@ import {
   pathToFileURL,
 } from 'node:url';
 import type {
-  ViteJasmineConfig,
-} from './vite-jasmine-config';
+  RunnerConfig,
+} from './runner-config';
 import {
   resolveNodePreludeModules,
 } from './prelude-modules';
@@ -33,7 +33,7 @@ export class NodeArtifactHost {
 
   constructor(
     private readonly config:
-      ViteJasmineConfig,
+      RunnerConfig,
   ) {}
 
   generate(

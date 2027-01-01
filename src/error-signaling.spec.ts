@@ -3,7 +3,7 @@ import http from 'node:http';
 import { BrowserManager } from './browser-manager';
 import { HttpServerManager } from './http-server-manager';
 import { WebSocketManager } from './websocket-manager';
-import { ViteJasmineRunner } from './vite-jasmine-runner';
+import { BrowserRunner } from './browser-runner';
 import { NodeExecutionHost } from './node-execution-host';
 import { NodeProcessHost } from './node-process-host';
 import { EXIT_CODES, ExitCodeError } from './exit-codes';
@@ -150,7 +150,7 @@ describe('Error signaling boundaries', () => {
   });
 
   it('closes remaining runner resources when watcher cleanup rejects', async () => {
-    const runner = Object.create(ViteJasmineRunner.prototype) as any;
+    const runner = Object.create(BrowserRunner.prototype) as any;
     const failure = new Error('watcher close failed');
     runner.hmrManager = { stop: jasmine.createSpy('stop').and.rejectWith(failure) };
     runner.webSocketManager = null;
@@ -207,7 +207,7 @@ describe('Error signaling boundaries', () => {
   });
 
   function browserRunner(): any {
-    const runner = Object.create(ViteJasmineRunner.prototype) as any;
+    const runner = Object.create(BrowserRunner.prototype) as any;
     runner.config = { port: 8888, browser: 'chrome' };
     runner.fileDiscovery = {};
     runner.consoleReporter = {};
@@ -272,7 +272,7 @@ describe('Error signaling boundaries', () => {
   });
 
   it('resolves an embedded watch caller with the abort signal code', async () => {
-    const runner = Object.create(ViteJasmineRunner.prototype) as any;
+    const runner = Object.create(BrowserRunner.prototype) as any;
     runner.consoleReporter = { hasCompletedRun: () => true };
     runner.browserManager = { abort: jasmine.createSpy('abort') };
     const completion = new Promise(resolve => { runner.finishResolve = resolve; });
@@ -282,7 +282,7 @@ describe('Error signaling boundaries', () => {
   });
 
   it('logs a rejected stop during abort without breaking abort', async () => {
-    const runner = Object.create(ViteJasmineRunner.prototype) as any;
+    const runner = Object.create(BrowserRunner.prototype) as any;
     runner.consoleReporter = { hasCompletedRun: () => true };
     runner.browserManager = { abort: jasmine.createSpy('abort') };
     runner.nodeTestRunner = {
@@ -299,7 +299,7 @@ describe('Error signaling boundaries', () => {
   });
 
   it('rejects reentrant starts before touching resources', async () => {
-    const runner = Object.create(ViteJasmineRunner.prototype) as any;
+    const runner = Object.create(BrowserRunner.prototype) as any;
     runner.started = true;
     await expectAsync(runner.start()).toBeRejectedWith(jasmine.objectContaining({ exitCode: EXIT_CODES.INVALID_USAGE }));
     await expectAsync(runner.watch()).toBeRejectedWith(jasmine.objectContaining({ exitCode: EXIT_CODES.INVALID_USAGE }));

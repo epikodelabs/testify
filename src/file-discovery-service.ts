@@ -1,5 +1,5 @@
 import { glob } from "glob";
-import { ViteJasmineConfig } from "./vite-jasmine-config";
+import { RunnerConfig } from "./runner-config";
 import { norm, splitTestFileName } from "./utils";
 import * as fs from 'node:fs/promises';
 import {
@@ -54,7 +54,7 @@ const BROWSER_UNSUPPORTED_PACKAGES = new Set([
  * safe bound for every finite dependency graph.
  */
 export class FileDiscoveryService {
-  constructor(private config: ViteJasmineConfig) {}
+  constructor(private config: RunnerConfig) {}
 
   private dependencyCache: DependencyCacheManifest | null = null;
   private dependencyCacheLoaded = false;

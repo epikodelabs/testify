@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { logger } from './logger';
-import { ViteJasmineConfig } from "./vite-jasmine-config";
+import { RunnerConfig } from "./runner-config";
 import { sanitizeTerminalText } from './utils';
 import type * as PlayWright from 'playwright';
 import { EXIT_CODES, ExitCodeError } from './exit-codes';
@@ -20,7 +20,7 @@ export class BrowserManager {
   private installChild: ReturnType<typeof spawn> | null = null;
   private abortSignal: NodeJS.Signals | null = null;
 
-  constructor(private config: ViteJasmineConfig) {}
+  constructor(private config: RunnerConfig) {}
 
   private assertActive(): void {
     if (this.abortSignal) throw new ExitCodeError(

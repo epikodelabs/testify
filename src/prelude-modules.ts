@@ -1,7 +1,7 @@
 import * as path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { ViteJasmineConfig } from './vite-jasmine-config';
+import { RunnerConfig } from './runner-config';
 import { norm } from './utils';
 
 const packageRequire = createRequire(import.meta.url);
@@ -10,7 +10,7 @@ function isUrlSpecifier(specifier: string): boolean {
   return /^(?:[a-z]+:)?\/\//i.test(specifier);
 }
 
-export function getConfiguredPreludeModules(config: ViteJasmineConfig): string[] {
+export function getConfiguredPreludeModules(config: RunnerConfig): string[] {
   const preludeModules = [...(config.htmlOptions?.preludeModules ?? [])];
 
   if (config.angularOptions?.enableJitCompiler) {
@@ -20,7 +20,7 @@ export function getConfiguredPreludeModules(config: ViteJasmineConfig): string[]
   return preludeModules.filter(Boolean);
 }
 
-export function resolveBrowserPreludeModules(config: ViteJasmineConfig): string[] {
+export function resolveBrowserPreludeModules(config: RunnerConfig): string[] {
   return getConfiguredPreludeModules(config).map((specifier) =>
     resolveBrowserPreludeModuleSpecifier(specifier)
   );
@@ -53,7 +53,7 @@ function resolveBrowserPreludeModuleSpecifier(specifier: string): string {
   return resolvedPath.slice(nodeModulesIndex);
 }
 
-export function resolveNodePreludeModules(config: ViteJasmineConfig, outDir: string): string[] {
+export function resolveNodePreludeModules(config: RunnerConfig, outDir: string): string[] {
   return getConfiguredPreludeModules(config).map((specifier) =>
     resolveNodePreludeModuleSpecifier(specifier, outDir)
   );

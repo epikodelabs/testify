@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ViteJasmineConfig } from './vite-jasmine-config';
+import type { RunnerConfig } from './runner-config';
 import { resolveBrowserPreludeModules } from './prelude-modules';
 import { createBrowserPage } from './browser-page';
 import { getBrowserRuntimeScript } from './browser-runtime';
@@ -73,7 +73,7 @@ export class BrowserPageBuilder {
     number | undefined;
 
   constructor(
-    private readonly config: ViteJasmineConfig,
+    private readonly config: RunnerConfig,
   ) {}
 
   buildStatic(

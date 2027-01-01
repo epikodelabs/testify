@@ -466,7 +466,7 @@ export const ViteConfigMessages = {
     `%error% tsconfig parse failed: ${error}`,
 };
 
-// ─── vite-jasmine-runner.ts ──────────────────────────────────────────────────
+// ─── browser-runner.ts ──────────────────────────────────────────────────
 
 export const RunnerMessages = {
   startingHeadless: () =>

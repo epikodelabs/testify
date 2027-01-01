@@ -10,8 +10,8 @@ import type {
   ResultCacheReplayInput,
 } from './result-cache';
 import type {
-  ViteJasmineConfig,
-} from './vite-jasmine-config';
+  RunnerConfig,
+} from './runner-config';
 import {
   ConsoleReporter,
 } from './console-reporter';
@@ -64,7 +64,7 @@ export class NodeTestRunner {
   private lastResultCacheEntries: Record<string, ExecutionSpecResult[]> | null = null;
 
   constructor(
-    config: ViteJasmineConfig,
+    config: RunnerConfig,
     private readonly options:
       TestRunnerOptions = {},
   ) {

@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { ViteJasmineConfig } from './vite-jasmine-config';
+import type { RunnerConfig } from './runner-config';
 import { norm } from './utils';
 import type { FileDiscoveryService } from './file-discovery-service';
 import { logger } from './logger';
@@ -19,7 +19,7 @@ export class HtmlGenerator {
 
   constructor(
     fileDiscovery: FileDiscoveryService,
-    private readonly config: ViteJasmineConfig,
+    private readonly config: RunnerConfig,
   ) {
     // Kept in the constructor for v1 API compatibility. Page composition no
     // longer depends on discovery; built output files are the source of truth.

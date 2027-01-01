@@ -1,12 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-describe('ViteJasmineRunner mjs pipeline', () => {
+describe('BrowserRunner mjs pipeline', () => {
   const source =
     fs.readFileSync(
       path.resolve(
         process.cwd(),
-        'src/vite-jasmine-runner.ts',
+        'src/browser-runner.ts',
       ),
       'utf8',
     );

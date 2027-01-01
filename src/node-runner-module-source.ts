@@ -1,4 +1,4 @@
-import type { ViteJasmineConfig } from './vite-jasmine-config';
+import type { RunnerConfig } from './runner-config';
 import {
   getEmbeddedNodeJasmineRuntimeSource,
 } from './jasmine-node-runtime';
@@ -36,7 +36,7 @@ import {
 export interface NodeRunnerModuleSourceOptions {
   jasmineCoreUrl: string;
   imports: string;
-  config: ViteJasmineConfig;
+  config: RunnerConfig;
 }
 
 export function createNodeRunnerModuleSource(

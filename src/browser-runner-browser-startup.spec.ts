@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-describe('ViteJasmineRunner headed browser startup', () => {
+describe('BrowserRunner headed browser startup', () => {
   const source = fs.readFileSync(
     path.resolve(
       process.cwd(),
-      'src/vite-jasmine-runner.ts',
+      'src/browser-runner.ts',
     ),
     'utf8',
   );

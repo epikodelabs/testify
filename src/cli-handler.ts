@@ -5,22 +5,22 @@ import { ConfigManager } from "./config-manager";
 import { logger } from './logger';
 import { PackageResolver } from "./package-resolver";
 import { ProcessLock } from "./process-lock";
-import { ViteJasmineConfig } from "./vite-jasmine-config";
-import { ViteJasmineRunner } from "./vite-jasmine-runner";
+import { RunnerConfig } from "./runner-config";
+import { BrowserRunner } from "./browser-runner";
 import { EXIT_CODES, ExitCodeError, getExitCode, getSignalExitCode } from "./exit-codes";
 import { CLIMessages } from "./log-messages";
 import { setAnsiMode } from "./symbols";
 import { ProjectSetup } from "./project-setup";
 import { printTestifyConsoleBanner } from './console-banner';
 
-export function createViteJasmineRunner(config: ViteJasmineConfig): ViteJasmineRunner {
-  return new ViteJasmineRunner(config);
+export function createBrowserRunner(config: RunnerConfig): BrowserRunner {
+  return new BrowserRunner(config);
 }
 
 // Keep runtime construction replaceable for tests. ESM namespace exports are
-// read-only, so Jasmine cannot safely spy on `createViteJasmineRunner` itself.
+// read-only, so Jasmine cannot safely spy on `createBrowserRunner` itself.
 export const cliDependencies = {
-  createViteJasmineRunner,
+  createBrowserRunner,
 };
 
 // ─── argv parsing ───────────────────────────────────────────────────────────
@@ -95,7 +95,7 @@ function requireStringValue(value: string | boolean | undefined, missingMessage:
 }
 
 export class CLIHandler {
-  private static runner: ViteJasmineRunner | null = null;
+  private static runner: BrowserRunner | null = null;
 
   static async cleanup(): Promise<void> {
     if (this.runner) {
@@ -319,7 +319,7 @@ export class CLIHandler {
 
     if (initOnly) {
       try {
-        ConfigManager.initViteJasmineConfig(configFileName);
+        ConfigManager.initRunnerConfig(configFileName);
         ProjectSetup.configure(process.cwd());
         return EXIT_CODES.SUCCESS;
       } catch (error) {
@@ -440,7 +440,7 @@ export class CLIHandler {
         return [dirConfig];
       };
 
-      let config = ConfigManager.loadViteJasmineBrowserConfig(configFileName);
+      let config = ConfigManager.loadRunnerConfig(configFileName);
 
       if (projectValue) {
         const resolver = new PackageResolver();
@@ -523,7 +523,7 @@ export class CLIHandler {
       }
 
       // Seed randomization for random runs without a seed is owned by the
-      // ViteJasmineRunner constructor, the single funnel for CLI and
+      // BrowserRunner constructor, the single funnel for CLI and
       // programmatic use alike.
       if (seedValue !== undefined || randomValue !== undefined || bail || timeoutValue !== undefined) {
         const env = config.jasmineConfig?.env ?? {};
@@ -545,7 +545,7 @@ export class CLIHandler {
 
       const resolvedOutDir = path.resolve(config.outDir ?? path.join(process.cwd(), 'dist/.vite-jasmine-build/'));
       const lock = new ProcessLock(config.project, config.port ?? 8888, resolvedOutDir);
-      const runner = cliDependencies.createViteJasmineRunner({
+      const runner = cliDependencies.createBrowserRunner({
         ...config,
         lockFilePath: lock.getPidFilePath(),
       });

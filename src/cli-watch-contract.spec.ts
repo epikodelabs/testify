@@ -49,7 +49,7 @@ describe('Testify CLI watch contract', () => {
       fs.readFileSync(
         path.resolve(
           process.cwd(),
-          'src/vite-jasmine-runner.ts',
+          'src/browser-runner.ts',
         ),
         'utf8',
       );
@@ -68,7 +68,7 @@ describe('Testify CLI watch contract', () => {
       fs.readFileSync(
         path.resolve(
           process.cwd(),
-          'src/vite-jasmine-runner.ts',
+          'src/browser-runner.ts',
         ),
         'utf8',
       );
@@ -83,7 +83,7 @@ describe('Testify CLI watch contract', () => {
       fs.readFileSync(
         path.resolve(
           process.cwd(),
-          'src/vite-jasmine-runner.ts',
+          'src/browser-runner.ts',
         ),
         'utf8',
       );
@@ -99,7 +99,7 @@ describe('Testify CLI watch contract', () => {
       fs.readFileSync(
         path.resolve(
           process.cwd(),
-          'src/vite-jasmine-runner.ts',
+          'src/browser-runner.ts',
         ),
         'utf8',
       );

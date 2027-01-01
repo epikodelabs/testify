@@ -20,8 +20,8 @@ export { HmrManager } from './hmr-manager';
 export { EXIT_CODES, ExitCodeError, getExitCode, getSignalExitCode } from './exit-codes';
 export { norm } from './utils';
 export { ViteConfigBuilder } from './vite-config-builder';
-export type { ViteJasmineConfig } from './vite-jasmine-config';
-export { ViteJasmineRunner } from './vite-jasmine-runner';
+export type { RunnerConfig } from './runner-config';
+export { BrowserRunner } from './browser-runner';
 
 // === CLI Entry Point ===
 // @vite-ignore

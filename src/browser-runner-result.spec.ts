@@ -1,13 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-describe('ViteJasmineRunner Node result boundary', () => {
+describe('BrowserRunner Node result boundary', () => {
   it('maps Node ExecutionResult to an exit code at the runner boundary', () => {
     const source =
       fs.readFileSync(
         path.resolve(
           process.cwd(),
-          'src/vite-jasmine-runner.ts',
+          'src/browser-runner.ts',
         ),
         'utf8',
       );
