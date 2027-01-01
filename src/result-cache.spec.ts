@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   RESULT_CACHE_VERSION,
+  createResultCacheClosureHash,
   createResultCacheFileName,
   createResultCacheGraph,
   createResultCacheSignature,
@@ -84,20 +85,11 @@ describe('Result cache', () => {
       const manifest: ResultCacheManifest = {
         version: RESULT_CACHE_VERSION,
         configSignature: 'sig',
-        graph: {
-          'src\\specs\\sample.spec.ts': {
-            hash: '12345678',
-            dependencies: ['src\\value.ts'],
-          },
-          'src\\value.ts': {
-            hash: 'abcdef12',
-            dependencies: [],
-          },
-        },
         specs: {
           'src\\specs\\sample.spec.ts': {
             duration: '2ms',
             result: 'passed',
+            closureHash: 'closure123',
             specResults: [
               {
                 id: 'spec0',
@@ -119,36 +111,20 @@ describe('Result cache', () => {
         isResultCacheFileName(name),
       )!;
       const rawText = fs.readFileSync(path.join(outDir, cacheName), 'utf8');
-      expect(rawText).toContain('\n  "version": 3,');
+      expect(rawText).toContain('\n  "version": 4,');
       expect(rawText.endsWith('\n')).toBeTrue();
       const raw = JSON.parse(rawText);
-      expect(Object.keys(raw)).toEqual(['version', 'configSignature', 'graph', 'specs']);
-      expect(raw.graph).toEqual({
-        'src/specs/sample.spec.ts': {
-          hash: '12345678',
-          dependencies: ['src/value.ts'],
-        },
-        'src/value.ts': {
-          hash: 'abcdef12',
-          dependencies: [],
-        },
-      });
+      expect(Object.keys(raw)).toEqual(['version', 'configSignature', 'specs']);
+      expect(raw.graph).toBeUndefined();
       expect(Object.keys(raw.specs)).toEqual(['src/specs/sample.spec.ts']);
+      expect(raw.specs['src/specs/sample.spec.ts'].closureHash).toBe('closure123');
       expect(raw.specs['src/specs/sample.spec.ts'].specResults[0].duration).toBe('2ms');
       expect(raw.specs['src/specs/sample.spec.ts'].dependencies).toBeUndefined();
 
       const loaded = loadResultCache(outDir)!;
-      expect(loaded.graph).toEqual({
-        'src/specs/sample.spec.ts': {
-          hash: '12345678',
-          dependencies: ['src/value.ts'],
-        },
-        'src/value.ts': {
-          hash: 'abcdef12',
-          dependencies: [],
-        },
-      });
+      expect((loaded as any).graph).toBeUndefined();
       const entry = loaded.specs['src/specs/sample.spec.ts'];
+      expect(entry.closureHash).toBe('closure123');
       expect(entry.specResults[0].duration).toBe(2);
       expect((entry.specResults[0] as any).file).toBe('src/specs/sample.spec.ts');
       expect((entry.specResults[0] as any).filename).toBe(
@@ -221,9 +197,11 @@ describe('Result cache', () => {
   });
 
   it('invalidates cached specs when the spec, a dependency, or the graph changes', () => {
-    const makeGraph = (options: { sharedHash?: string; extraDependency?: boolean } = {}) => {
+    const makeGraph = (
+      options: { specHash?: string; sharedHash?: string; extraDependency?: boolean } = {},
+    ) => {
       const hashes: Record<string, string> = {
-        '/root/a.spec.ts': 'hash-a',
+        '/root/a.spec.ts': options.specHash ?? 'hash-a',
         '/root/shared.ts': options.sharedHash ?? 'hash-shared',
         '/root/extra.ts': 'hash-extra',
       };
@@ -243,22 +221,63 @@ describe('Result cache', () => {
     };
 
     const cached = makeGraph();
+    const cachedClosure = createResultCacheClosureHash(
+      cached.snapshot,
+      cached.index,
+      'src/a.spec.ts',
+    )!;
+    expect(cachedClosure).toBeDefined();
+
     const unchanged = makeGraph();
+    expect(createResultCacheClosureHash(
+      unchanged.snapshot,
+      unchanged.index,
+      'src/a.spec.ts',
+    )).toBe(cachedClosure);
     expect(isResultCacheSpecReusable(
-      unchanged.snapshot, unchanged.index, 'src/a.spec.ts',
-      cached.snapshot, cached.index,
+      unchanged.snapshot, unchanged.index, 'src/a.spec.ts', cachedClosure,
     )).toBeTrue();
 
     const changedDependency = makeGraph({ sharedHash: 'hash-shared-2' });
     expect(isResultCacheSpecReusable(
-      changedDependency.snapshot, changedDependency.index, 'src/a.spec.ts',
-      cached.snapshot, cached.index,
+      changedDependency.snapshot, changedDependency.index, 'src/a.spec.ts', cachedClosure,
+    )).toBeFalse();
+
+    const changedSpec = makeGraph({ specHash: 'hash-a-2' });
+    expect(isResultCacheSpecReusable(
+      changedSpec.snapshot, changedSpec.index, 'src/a.spec.ts', cachedClosure,
     )).toBeFalse();
 
     const changedEdges = makeGraph({ extraDependency: true });
     expect(isResultCacheSpecReusable(
-      changedEdges.snapshot, changedEdges.index, 'src/a.spec.ts',
-      cached.snapshot, cached.index,
+      changedEdges.snapshot, changedEdges.index, 'src/a.spec.ts', cachedClosure,
     )).toBeFalse();
+  });
+
+  it('rejects result cache manifests that still store the old graph format', () => {
+    const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'testify-result-cache-v3-'));
+    try {
+      fs.writeFileSync(
+        path.join(outDir, '.testify-result-cache-2026-12-30_05-10-53-367.json'),
+        JSON.stringify({
+          version: 3,
+          configSignature: 'sig',
+          graph: {
+            'src/sample.spec.ts': { hash: 'hash-a', dependencies: [] },
+          },
+          specs: {
+            'src/sample.spec.ts': {
+              duration: '2ms',
+              result: 'passed',
+              specResults: [],
+            },
+          },
+        }),
+      );
+
+      expect(loadResultCache(outDir)).toBeNull();
+    } finally {
+      fs.rmSync(outDir, { recursive: true, force: true });
+    }
   });
 });

@@ -366,6 +366,21 @@ function WebSocketEventForwarder() {
     });
   };
 
+  this.markFinished = function () {
+    if (window.jasmineFinished) return;
+    window.jasmineFinished = true;
+    if (window.parent && window.parent !== window) {
+      try {
+        window.parent.postMessage({
+          source: 'testify-runtime',
+          type: 'testify:finished'
+        }, '*');
+      } catch (error) {
+        console.error('Failed to notify parent frame that the run finished:', error);
+      }
+    }
+  };
+
   this.connect = function () {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = protocol + '//' + window.location.host;
@@ -387,7 +402,7 @@ function WebSocketEventForwarder() {
       // the socket alive for exactly this flush.
       if (self.pendingFinish && self.messageQueue.length === 0) {
         self.pendingFinish = false;
-        window.jasmineFinished = true;
+        self.markFinished();
       }
     };
 
@@ -629,7 +644,7 @@ function WebSocketEventForwarder() {
     // The socket stays open after completion so the result page can send
     // session:exit when the user presses the close key combination.
     if (delivered) {
-      window.jasmineFinished = true;
+      self.markFinished();
     } else {
       self.pendingFinish = true;
     }

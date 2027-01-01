@@ -103,6 +103,8 @@ describe('Browser WebSocket runtime', () => {
     expect(source).toContain(
       'if (self.pendingFinish && self.messageQueue.length === 0)',
     );
+    expect(source).toContain('self.markFinished()');
+    expect(source).toContain("type: 'testify:finished'");
     expect(source).not.toContain(
       '});\n\n    window.jasmineFinished = true;',
     );

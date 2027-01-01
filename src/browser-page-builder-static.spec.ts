@@ -35,42 +35,50 @@ describe('BrowserPageBuilder static reporter bridge', () => {
       builder.buildStatic([
         'forms.spec.mjs',
       ]);
+    const runtimeHtml =
+      builder.buildStaticRuntime([
+        'forms.spec.mjs',
+      ]);
 
-    expect(html).toContain(
+    expect(html).toContain('id="testify-runtime-frame"');
+    expect(html).toContain('src="testify-runtime.html"');
+    expect(html).not.toContain('WebSocketEventForwarder');
+    expect(html).not.toContain(jasmineAssets.jasmineScriptUrl);
+    expect(html).not.toContain('import "./forms.spec.mjs";');
+
+    expect(runtimeHtml).toContain(
       'WebSocketEventForwarder',
     );
 
-    expect(html).toContain(
+    expect(runtimeHtml).toContain(
       jasmineAssets.jasmineScriptUrl,
     );
 
-    expect(html).toContain(
+    expect(runtimeHtml).toContain(
       jasmineAssets.jasmineHtmlScriptUrl,
     );
 
-    for (
-      const bootScriptUrl of
-      jasmineAssets.bootScriptUrls
-    ) {
-      expect(html).toContain(
-        bootScriptUrl,
-      );
-    }
+    expect(runtimeHtml).toContain(
+      jasmineAssets.primaryBootScriptUrl,
+    );
+    expect(runtimeHtml).toContain(
+      'jasmine.getEnv().execute()',
+    );
 
-    expect(html).toContain(
+    expect(runtimeHtml).toContain(
       jasmineAssets.cssUrl,
     );
 
-    expect(html).toContain(
+    expect(runtimeHtml).toContain(
       'import "./forms.spec.mjs";',
     );
 
     // The forwarder must connect before the deferred module script evaluates
     // spec imports, so a top-level import failure still reports completion.
-    expect(html.indexOf('new WebSocketEventForwarder()'))
-      .toBeLessThan(html.indexOf('<script type="module">'));
+    expect(runtimeHtml.indexOf('new WebSocketEventForwarder()'))
+      .toBeLessThan(runtimeHtml.indexOf('<script type="module">'));
 
-    const cachedHtml = builder.buildStatic(
+    const cachedHtml = builder.buildStaticRuntime(
       ['forms.spec.mjs'],
       [{ fullName: 'forms works', status: 'passed' }],
     );

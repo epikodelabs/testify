@@ -1,8 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { parseSync, Visitor } from 'vite';
 import { norm } from './utils';
+import { hashFile } from './file-hash';
+import { inspectSource } from './source-inspection';
+import {
+  cachePathForFile,
+  createFileResolutionSignature,
+  filePathFromCachePath,
+  type FileCacheManifest,
+} from './file-cache';
 
 const RESOLVE_EXTENSIONS = [
   '',
@@ -21,20 +28,6 @@ interface ParsedImports {
   hasUnresolvedDynamicImport: boolean;
 }
 
-function staticString(node: any): string | null {
-  if (!node) return null;
-  if (node.type === 'Literal' && typeof node.value === 'string') return node.value;
-  if (
-    node.type === 'TemplateLiteral' &&
-    Array.isArray(node.expressions) &&
-    node.expressions.length === 0 &&
-    node.quasis?.length === 1
-  ) {
-    return node.quasis[0].value?.cooked ?? node.quasis[0].value?.raw ?? null;
-  }
-  return null;
-}
-
 interface ParsedImportCacheEntry {
   hash: string;
   parsed: ParsedImports;
@@ -46,97 +39,28 @@ interface ParsedImportCacheEntry {
 const parsedImportsCache = new Map<string, ParsedImportCacheEntry>();
 
 function parseImports(filePath: string): ParsedImports {
-  const specifiers = new Set<string>();
-  let hasUnresolvedDynamicImport = false;
-
   let source: string;
   try {
     source = fs.readFileSync(filePath, 'utf8');
   } catch (error) {
-    return { specifiers, hasUnresolvedDynamicImport: true };
+    return { specifiers: new Set(), hasUnresolvedDynamicImport: true };
   }
 
   const hash = createHash('sha256').update(source).digest('hex');
   const cached = parsedImportsCache.get(filePath);
   if (cached?.hash === hash) return cached.parsed;
 
-  let program: any;
+  let parsed: ParsedImports;
   try {
-    ({ program } = parseSync(filePath, source, {
-      sourceType: 'unambiguous',
-      preserveParens: false,
-    }));
+    const inspection = inspectSource(filePath, source);
+    parsed = {
+      specifiers: inspection.specifiers,
+      hasUnresolvedDynamicImport: inspection.hasUnresolvedDynamicImport,
+    };
   } catch (error) {
-    return { specifiers, hasUnresolvedDynamicImport: true };
+    return { specifiers: new Set(), hasUnresolvedDynamicImport: true };
   }
 
-  const addStatic = (node: any, dynamic: boolean) => {
-    const value = staticString(node);
-    if (value !== null) {
-      specifiers.add(value);
-    } else if (dynamic) {
-      hasUnresolvedDynamicImport = true;
-    }
-  };
-
-  const visitor = new Visitor({
-    ImportDeclaration(node: any) {
-      if (
-        node.importKind !== 'type' &&
-        (node.specifiers.length === 0 ||
-          node.specifiers.some(
-            (specifier: any) =>
-              specifier.type !== 'ImportSpecifier' ||
-              specifier.importKind !== 'type',
-          ))
-      ) {
-        addStatic(node.source, false);
-      }
-    },
-    ExportNamedDeclaration(node: any) {
-      if (node.exportKind !== 'type') addStatic(node.source, false);
-    },
-    ExportAllDeclaration(node: any) {
-      if (node.exportKind !== 'type') addStatic(node.source, false);
-    },
-    ImportExpression(node: any) {
-      addStatic(node.source, true);
-    },
-    TSImportEqualsDeclaration(node: any) {
-      if (
-        node.importKind !== 'type' &&
-        node.moduleReference?.type === 'TSExternalModuleReference'
-      ) {
-        addStatic(node.moduleReference.expression, false);
-      }
-    },
-    CallExpression(node: any) {
-      const callee = node.callee;
-      if (
-        callee?.type === 'MemberExpression' &&
-        callee.object?.type === 'MetaProperty' &&
-        callee.object.meta?.name === 'import' &&
-        callee.object.property?.name === 'meta' &&
-        callee.property?.type === 'Identifier' &&
-        (callee.property.name === 'glob' || callee.property.name === 'globEager')
-      ) {
-        // Glob matches are expanded by Vite after parsing; we cannot see the
-        // matched modules here, so depend conservatively on every input file.
-        hasUnresolvedDynamicImport = true;
-        return;
-      }
-      if (
-        callee?.type === 'Identifier' &&
-        callee.name === 'require' &&
-        node.arguments?.length === 1
-      ) {
-        addStatic(node.arguments[0], true);
-      }
-    },
-  });
-  visitor.visit(program);
-
-  const parsed = { specifiers, hasUnresolvedDynamicImport };
   parsedImportsCache.set(filePath, { hash, parsed });
   return parsed;
 }
@@ -277,6 +201,172 @@ export function buildDependencyGraph(
   }
 
   return graph;
+}
+
+function resolveCachedDependency(file: string, dependencyPath: string): string {
+  const resolved = filePathFromCachePath(dependencyPath);
+  // path.resolve(cwd, relative) takes the drive-letter casing from cwd on
+  // Windows, while graph keys preserve the input file's casing. Match the
+  // referencing file when both are on the same drive.
+  const drive = /^[A-Za-z]:/.exec(norm(file))?.[0];
+  if (
+    drive &&
+    /^[A-Za-z]:/.test(resolved) &&
+    resolved[0].toLowerCase() === drive[0].toLowerCase() &&
+    resolved[0] !== drive[0]
+  ) {
+    return norm(drive[0] + resolved.slice(1));
+  }
+  return norm(resolved);
+}
+
+export interface CachedDependencyGraphOptions {
+  /** Optional precomputed CRC32 per absolute normalized path. */
+  hashOf?: (file: string) => string;
+}
+
+export interface CachedDependencyGraphResult {
+  graph: Map<string, Set<string>>;
+  /** True when the unified file cache needs to be persisted. */
+  changed: boolean;
+}
+
+/**
+ * Build the same dependency graph using the unified file cache. Unchanged
+ * files reuse their cached specifiers/flags (no AST parse), and valid cached
+ * dependency edges are reused when the path aliases, input file set, and
+ * content hashes are unchanged.
+ */
+export function buildDependencyGraphWithCache(
+  files: string[],
+  aliases: Record<string, string>,
+  cache: FileCacheManifest,
+  options: CachedDependencyGraphOptions = {},
+): CachedDependencyGraphResult {
+  const normalizedInput = [
+    ...new Set(files.map((file) => norm(path.resolve(file)))),
+  ];
+  const resolutionSignature = createFileResolutionSignature(
+    normalizedInput,
+    aliases,
+  );
+  const reuseCachedDependencies =
+    cache.resolutionSignature === resolutionSignature;
+  let changed = !reuseCachedDependencies;
+  cache.resolutionSignature = resolutionSignature;
+  const graph = new Map<string, Set<string>>();
+  const seen = new Set<string>(normalizedInput);
+  const queue = [...normalizedInput];
+  const hashes = new Map<string, string>();
+  const getHash = (file: string): string => {
+    let hash = hashes.get(file);
+    if (hash === undefined) {
+      hash = options.hashOf
+        ? options.hashOf(file)
+        : fs.existsSync(file)
+          ? hashFile(file)
+          : 'missing';
+      hashes.set(file, hash);
+    }
+    return hash;
+  };
+
+  while (queue.length > 0) {
+    const file = queue.shift()!;
+    const cachePath = cachePathForFile(file);
+    const currentHash = getHash(file);
+    let entry = cache.files[cachePath];
+
+    if (entry && entry.hash === currentHash && reuseCachedDependencies) {
+      const cachedDependencies = new Set<string>();
+      let valid = true;
+      for (const dependencyPath of entry.dependencies) {
+        const dependency = resolveCachedDependency(file, dependencyPath);
+        if (!fs.existsSync(dependency)) {
+          valid = false;
+          break;
+        }
+        cachedDependencies.add(dependency);
+      }
+      if (valid) {
+        for (const dependency of cachedDependencies) {
+          if (!seen.has(dependency)) {
+            seen.add(dependency);
+            queue.push(dependency);
+          }
+        }
+        graph.set(file, cachedDependencies);
+        continue;
+      }
+    }
+
+    let specifiers: Set<string>;
+    let hasUnresolvedDynamicImport: boolean;
+    if (entry && entry.hash === currentHash) {
+      specifiers = new Set(entry.specifiers);
+      hasUnresolvedDynamicImport = entry.hasUnresolvedDynamicImport;
+    } else {
+      let inspection;
+      try {
+        const source = fs.readFileSync(file, 'utf8');
+        inspection = inspectSource(file, source);
+      } catch (error) {
+        inspection = {
+          specifiers: new Set<string>(),
+          hasUnresolvedDynamicImport: true,
+          nodeGlobals: false,
+        };
+      }
+      specifiers = inspection.specifiers;
+      hasUnresolvedDynamicImport = inspection.hasUnresolvedDynamicImport;
+      if (!entry) {
+        entry = {
+          hash: currentHash,
+          dependencies: [],
+          specifiers: [],
+          hasUnresolvedDynamicImport,
+          nodeGlobals: inspection.nodeGlobals,
+        };
+        cache.files[cachePath] = entry;
+      }
+      entry.hash = currentHash;
+      entry.specifiers = [...specifiers];
+      entry.hasUnresolvedDynamicImport = hasUnresolvedDynamicImport;
+      entry.nodeGlobals = inspection.nodeGlobals;
+      entry.dependencies = [];
+      changed = true;
+    }
+
+    const direct = new Set<string>();
+    for (const specifier of specifiers) {
+      const resolved = resolveLocalSpecifier(file, specifier, aliases);
+      if (!resolved || resolved === file) continue;
+      if (!fs.existsSync(resolved)) continue;
+      direct.add(resolved);
+      if (!seen.has(resolved)) {
+        seen.add(resolved);
+        queue.push(resolved);
+      }
+    }
+
+    const dependencies = new Set(direct);
+    if (hasUnresolvedDynamicImport) {
+      for (const other of normalizedInput) {
+        if (other !== file) dependencies.add(other);
+      }
+    }
+    graph.set(file, dependencies);
+
+    const storedDependencies = [...dependencies]
+      .map(cachePathForFile)
+      .sort((left, right) => left.localeCompare(right));
+    if (JSON.stringify(entry.dependencies) !== JSON.stringify(storedDependencies)) {
+      entry.dependencies = storedDependencies;
+      changed = true;
+    }
+  }
+
+  return { graph, changed };
 }
 
 /**

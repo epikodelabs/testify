@@ -1,14 +1,32 @@
 import { glob } from "glob";
-import { parseSync, Visitor, type ESTree } from "vite";
 import { ViteJasmineConfig } from "./vite-jasmine-config";
 import { norm, splitTestFileName } from "./utils";
 import * as fs from 'node:fs/promises';
-import { existsSync, statSync } from 'node:fs';
+import {
+  existsSync,
+  statSync,
+} from 'node:fs';
 import * as path from 'node:path';
 import { builtinModules } from 'node:module';
 import { createHash } from 'node:crypto';
 import { logger } from './logger';
 import { FileDiscoveryMessages } from './log-messages';
+import { hashBuffer } from './file-hash';
+import { inspectSource } from './source-inspection';
+import {
+  cachePathForFile,
+  createEmptyFileCache,
+  loadFileCache,
+  saveFileCache,
+  type FileCacheManifest,
+} from './file-cache';
+
+interface BrowserSourceInspection {
+  specifiers: Set<string>;
+  unsupportedGlobals: boolean;
+  hasUnresolvedDynamicImport: boolean;
+  nodeGlobals: boolean;
+}
 
 const NODE_BUILTIN_SPECIFIERS = new Set(
   builtinModules.map((specifier) => specifier.replace(/^node:/, '')),
@@ -37,6 +55,81 @@ const BROWSER_UNSUPPORTED_PACKAGES = new Set([
  */
 export class FileDiscoveryService {
   constructor(private config: ViteJasmineConfig) {}
+
+  private fileCache: FileCacheManifest | null = null;
+  private fileCacheLoaded = false;
+  private fileCacheDirty = false;
+
+  private getFileCache(): FileCacheManifest {
+    if (this.fileCacheLoaded) return this.fileCache!;
+    this.fileCacheLoaded = true;
+    let loaded: FileCacheManifest | null = null;
+    if (
+      !this.config.noCache &&
+      this.config.browser !== 'node' &&
+      this.config.outDir
+    ) {
+      loaded = loadFileCache(this.config.outDir);
+    }
+    this.fileCache = loaded ?? createEmptyFileCache();
+    return this.fileCache;
+  }
+
+  private saveFileCacheIfDirty(): void {
+    if (
+      !this.fileCacheDirty ||
+      this.config.noCache ||
+      this.config.browser === 'node' ||
+      !this.config.outDir ||
+      !this.fileCache
+    ) {
+      return;
+    }
+    // A parsed/changed file invalidates cached dependency edges; the runner
+    // will resolve them again from the cached specifiers and update the
+    // signature.
+    this.fileCache.resolutionSignature = '';
+    saveFileCache(this.config.outDir, this.fileCache);
+    this.fileCacheDirty = false;
+  }
+
+  private inspectBrowserSourceCached(
+    filePath: string,
+    source: string,
+  ): BrowserSourceInspection {
+    const cache = this.getFileCache();
+    const key = cachePathForFile(filePath);
+    const crc32 = hashBuffer(source);
+    const cached = cache.files[key];
+    if (cached && cached.hash === crc32) {
+      const specifiers = new Set(cached.specifiers);
+      return {
+        specifiers,
+        unsupportedGlobals:
+          cached.nodeGlobals &&
+          ![...specifiers].some((specifier) => specifier.endsWith('env.spec')),
+        hasUnresolvedDynamicImport: cached.hasUnresolvedDynamicImport,
+        nodeGlobals: cached.nodeGlobals,
+      };
+    }
+
+    const inspection = this.inspectBrowserSource(filePath, source);
+    const specifiers = [...inspection.specifiers];
+    cache.files[key] = {
+      hash: crc32,
+      dependencies: [],
+      specifiers,
+      hasUnresolvedDynamicImport: inspection.hasUnresolvedDynamicImport,
+      nodeGlobals: inspection.nodeGlobals,
+    };
+    this.fileCacheDirty = true;
+    return {
+      specifiers: new Set(specifiers),
+      unsupportedGlobals: inspection.unsupportedGlobals,
+      hasUnresolvedDynamicImport: inspection.hasUnresolvedDynamicImport,
+      nodeGlobals: inspection.nodeGlobals,
+    };
+  }
 
   private getSrcDirConfigs(): string[] {
     const srcDirs = Array.isArray(this.config.srcDirs) ? this.config.srcDirs : [this.config.srcDirs];
@@ -243,6 +336,7 @@ export class FileDiscoveryService {
       keptSrcFiles,
       keptSpecFiles,
     );
+    this.saveFileCacheIfDirty();
 
     return {
       srcFiles: keptSrcFiles,
@@ -277,7 +371,7 @@ export class FileDiscoveryService {
         continue;
       }
 
-      const { unsupportedGlobals, specifiers } = this.inspectBrowserSource(file, source);
+      const { unsupportedGlobals, specifiers } = this.inspectBrowserSourceCached(file, source);
       if (unsupportedGlobals) {
         return `${chain.join(' -> ')} (Node global in source)`;
       }
@@ -386,7 +480,7 @@ export class FileDiscoveryService {
       return true;
     }
 
-    const { unsupportedGlobals, specifiers } = this.inspectBrowserSource(filePath, source);
+    const { unsupportedGlobals, specifiers } = this.inspectBrowserSourceCached(filePath, source);
     if (unsupportedGlobals) return false;
 
     for (const specifier of specifiers) {
@@ -417,63 +511,17 @@ export class FileDiscoveryService {
     return true;
   }
 
-  private inspectBrowserSource(filePath: string, source: string) {
-    const { program } = parseSync(filePath, source, {
-      sourceType: 'unambiguous',
-      preserveParens: false,
-    });
-    const specifiers = new Set<string>();
-    let unsupportedGlobals = false;
-
-    const addSpecifier = (node: ESTree.Node | null | undefined) => {
-      if (node?.type === 'Literal' && typeof node.value === 'string') {
-        specifiers.add(node.value);
-      }
-    };
-    const visitor = new Visitor({
-      ImportDeclaration(node) {
-        if (node.importKind !== 'type' &&
-            (node.specifiers.length === 0 || node.specifiers.some(
-              specifier => specifier.type !== 'ImportSpecifier' || specifier.importKind !== 'type',
-            ))) {
-          addSpecifier(node.source);
-        }
-      },
-      ExportNamedDeclaration(node) {
-        if (node.exportKind !== 'type') addSpecifier(node.source);
-      },
-      ExportAllDeclaration(node) {
-        if (node.exportKind !== 'type') addSpecifier(node.source);
-      },
-      ImportExpression(node) {
-        addSpecifier(node.source);
-      },
-      TSImportEqualsDeclaration(node) {
-        if (node.importKind !== 'type' && node.moduleReference.type === 'TSExternalModuleReference') {
-          addSpecifier(node.moduleReference.expression);
-        }
-      },
-      CallExpression(node) {
-        if (node.callee.type !== 'Identifier') return;
-        if (node.callee.name === 'require') addSpecifier(node.arguments[0]);
-        if (node.callee.name === 'Buffer') unsupportedGlobals = true;
-      },
-      MemberExpression(node) {
-        if (node.object.type === 'Identifier' &&
-            (node.object.name === 'process' || node.object.name === 'Buffer')) {
-          unsupportedGlobals = true;
-        }
-      },
-      Identifier(node) {
-        if (node.name === '__dirname' || node.name === '__filename') unsupportedGlobals = true;
-      },
-    });
-    visitor.visit(program);
+  private inspectBrowserSource(filePath: string, source: string): BrowserSourceInspection {
+    const inspection = inspectSource(filePath, source);
     return {
-      specifiers,
-      unsupportedGlobals: unsupportedGlobals && !Array.from(specifiers).some(
-        specifier => specifier.endsWith('env.spec'),
-      ),
+      specifiers: inspection.specifiers,
+      unsupportedGlobals:
+        inspection.nodeGlobals &&
+        !Array.from(inspection.specifiers).some((specifier) =>
+          specifier.endsWith('env.spec')
+        ),
+      hasUnresolvedDynamicImport: inspection.hasUnresolvedDynamicImport,
+      nodeGlobals: inspection.nodeGlobals,
     };
   }
 

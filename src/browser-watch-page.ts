@@ -409,6 +409,7 @@ export function getWatchPageStatusScript(): string {
   const container = document.getElementById('testify-watch');
   const status = document.getElementById('testify-watch-status');
   if (!status) return;
+  const runtimeFrameId = 'testify-runtime-frame';
   window.__testifyWatchStatus = function (state, message) {
     if (state) {
       status.dataset.state = state;
@@ -419,6 +420,29 @@ export function getWatchPageStatusScript(): string {
       if (label) label.textContent = message;
     }
   };
+  function getRuntimeWindow() {
+    const frame = document.getElementById(runtimeFrameId);
+    return frame ? frame.contentWindow : null;
+  }
+  window.addEventListener('message', function (event) {
+    const frame = document.getElementById(runtimeFrameId);
+    if (!frame || event.source !== frame.contentWindow) return;
+    const data = event.data;
+    if (!data || data.source !== 'testify-runtime') return;
+    if (data.type === 'testify:watch-status') {
+      window.__testifyWatchStatus(data.state, data.message);
+    }
+  });
+  try {
+    Object.defineProperty(window, 'session', {
+      configurable: true,
+      enumerable: false,
+      get: function () {
+        const runtimeWindow = getRuntimeWindow();
+        return runtimeWindow ? runtimeWindow.session : undefined;
+      }
+    });
+  } catch (error) {}
   let exiting = false;
   document.addEventListener('keydown', function (event) {
     if (exiting || event.repeat) return;
@@ -426,7 +450,8 @@ export function getWatchPageStatusScript(): string {
     if (event.key !== 'Enter') return;
     event.preventDefault();
     exiting = true;
-    const host = window.__testifyHost || window.__testifyForwarder;
+    const runtimeWindow = getRuntimeWindow();
+    const host = runtimeWindow && (runtimeWindow.__testifyHost || runtimeWindow.__testifyForwarder);
     const sent = host && typeof host.send === 'function'
       ? host.send({ type: 'session:exit', timestamp: Date.now() })
       : false;
