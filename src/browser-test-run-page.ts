@@ -1,5 +1,7 @@
 // Standalone minimalistic browser test report with asymmetrical rainbow botanical ornaments.
 // Paper canvas, hairline dividers, common font stacks, zero fixed backdrops.
+import { getReportIllustrations } from './browser-report-illustrations';
+
 function escapeHtml(value: string): string {
   return value
     .replaceAll('&', '&amp;')
@@ -329,12 +331,6 @@ body > .jasmine_html-reporter {
   font-family: var(--tf-font-mono);
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
-}
-.testify-tab--failures[aria-selected="true"] {
-  border-bottom-color: var(--tf-red);
-}
-.testify-tab--failures .testify-tab__count {
-  color: var(--tf-red);
 }
 .testify-chevron {
   width: 9px;
@@ -926,6 +922,43 @@ body > .jasmine_html-reporter {
 .testify-run-stage > .jasmine_html-reporter .jasmine-specs li.jasmine-passed a { color: var(--tf-ink-secondary); }
 .testify-run-stage > .jasmine_html-reporter .jasmine-specs li.jasmine-failed a { color: var(--tf-red); }
 .testify-run-stage > .jasmine_html-reporter .jasmine-specs li.jasmine-pending a { color: var(--tf-amber); }
+.testify-verdict {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 34px 0 6px;
+  text-align: center;
+}
+.testify-verdict__art {
+  display: block;
+  width: clamp(128px, 21vw, 184px);
+  height: auto;
+  user-select: none;
+  pointer-events: none;
+}
+.testify-verdict__emoji {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 148px;
+  font-size: 92px;
+  line-height: 1;
+}
+.testify-verdict__caption {
+  margin: 0;
+  color: var(--tf-ink-secondary);
+  font-family: var(--tf-font-serif);
+  font-size: 19px;
+  font-style: italic;
+  line-height: 1.3;
+}
+.testify-verdict[data-status="failed"] .testify-verdict__caption {
+  color: var(--tf-red);
+}
+.testify-verdict[data-status="empty"] .testify-verdict__caption {
+  color: var(--tf-ink-muted);
+}
 .testify-run-footer {
   margin-top: 26px;
   padding-top: 18px;
@@ -986,6 +1019,15 @@ body > .jasmine_html-reporter {
     flex-direction: column;
     align-items: flex-start;
     gap: 3px;
+  }
+  .testify-verdict {
+    padding-top: 26px;
+  }
+  .testify-verdict__art {
+    width: 128px;
+  }
+  .testify-verdict__caption {
+    font-size: 17px;
   }
   .testify-suite__meta {
     white-space: normal;
@@ -1054,7 +1096,9 @@ export function getTestRunPageExitScript(): string {
 }
 
 export function getTestRunReportScript(): string {
+  const illustrationsJson = JSON.stringify(getReportIllustrations()).replace(/</g, '\\u003c');
   return `(function () {
+  var VERDICT_ART = ${illustrationsJson};
   var root = { type: 'root', children: [] };
   var stack = [root];
   var totalDefined = 0;
@@ -1062,7 +1106,6 @@ export function getTestRunReportScript(): string {
   var finished = false;
   var liveSpec = null;
   var liveFrame = null;
-  var liveActiveTab = null;
   var activeMetric = null;
   var activeTabName = null;
   var metricSort = { key: 'name', direction: 'asc' };
@@ -1364,6 +1407,30 @@ export function getTestRunReportScript(): string {
     };
   }
 
+  function renderVerdict(analysis) {
+    var status = analysis.failures.length > 0 || analysis.counts.failed > 0
+      ? 'failed'
+      : (analysis.counts.total === 0 ? 'empty' : 'passed');
+    var fallback = status === 'failed'
+      ? { caption: 'Caught a bug', alt: 'Bug caught', emoji: '🐞' }
+      : (status === 'empty'
+        ? { caption: 'Nothing to run', alt: 'Nothing to run', emoji: '🤔' }
+        : { caption: 'Nailed it', alt: 'Thumbs up', emoji: '👍' });
+    var group = VERDICT_ART && VERDICT_ART[status];
+    var illustration = group && group.length > 0
+      ? group[Math.floor(Math.random() * group.length)]
+      : null;
+    var caption = illustration && illustration.caption ? illustration.caption : fallback.caption;
+    var alt = illustration && illustration.caption ? illustration.caption : fallback.alt;
+    var visual = illustration && illustration.src
+      ? '<img class="testify-verdict__art" src="' + illustration.src + '" alt="' + htmlEscape(alt) + '" width="184" height="184" loading="lazy">'
+      : '<span class="testify-verdict__art testify-verdict__emoji" role="img" aria-label="' + htmlEscape(alt) + '">' + fallback.emoji + '</span>';
+    return '<div class="testify-verdict" data-status="' + status + '" role="status">' +
+      visual +
+      '<p class="testify-verdict__caption">' + htmlEscape(caption) + '</p>' +
+    '</div>';
+  }
+
   function renderSortHeader(key, label, className) {
     var active = metricSort.key === key;
     var ariaSort = active
@@ -1526,6 +1593,7 @@ export function getTestRunReportScript(): string {
     for (var i = 0; i < node.children.length; i++) {
       var child = node.children[i];
       if (child.type === 'spec') {
+        if (live && normalizeStatus(child.result.status) !== 'failed') continue;
         var specPath = path.concat([child.result.description]);
         pendingSpecs.push(renderSpecRow({
           result: child.result,
@@ -1535,13 +1603,12 @@ export function getTestRunReportScript(): string {
         }));
       } else {
         flushSpecs();
-        bodyParts.push(renderSuite(child, path, depth + 1, analysis, live, liveSpec));
+        var renderedChild = renderSuite(child, path, depth + 1, analysis, live, liveSpec);
+        if (renderedChild) bodyParts.push(renderedChild);
       }
     }
-    if (live && liveSpec && liveSpec.suiteNode === node) {
-      pendingSpecs.push(renderLiveSpecRow(liveSpec));
-    }
     flushSpecs();
+    if (bodyParts.length === 0) return '';
 
     var classes = 'testify-suite' + (depth > 0 ? ' testify-suite--nested' : '') + (stats.failed > 0 ? ' testify-suite--failed' : '');
     var headingTag = depth > 0 ? 'h3' : 'h2';
@@ -1569,7 +1636,8 @@ export function getTestRunReportScript(): string {
     '</li>';
   }
 
-  function renderLiveSuites(liveSpec) {
+  function renderSpecRows(analysis, isLive, liveSpec) {
+    var live = Boolean(isLive);
     var htmlParts = [];
     var directSpecs = [];
     function flushDirect() {
@@ -1581,8 +1649,10 @@ export function getTestRunReportScript(): string {
       var child = root.children[i];
       if (child.type === 'suite') {
         flushDirect();
-        htmlParts.push(renderSuite(child, [], 0, null, true, liveSpec));
+        var rendered = renderSuite(child, [], 0, live ? null : analysis, live, liveSpec);
+        if (rendered) htmlParts.push(rendered);
       } else if (child.type === 'spec') {
+        if (live && normalizeStatus(child.result.status) !== 'failed') continue;
         var specPath = [child.result.description];
         directSpecs.push(renderSpecRow({
           result: child.result,
@@ -1592,80 +1662,17 @@ export function getTestRunReportScript(): string {
         }));
       }
     }
-    if (liveSpec && liveSpec.suiteNode === root) {
-      directSpecs.push(renderLiveSpecRow(liveSpec));
-    }
     flushDirect();
     return htmlParts.join('');
   }
 
-  function collectLiveFailures() {
-    var failures = [];
-    function visit(node, suitePath) {
-      for (var i = 0; i < node.children.length; i++) {
-        var child = node.children[i];
-        if (child.type === 'suite') {
-          var childPath = suitePath.concat([child.result.description]);
-          var suiteFailures = Array.isArray(child.result.failedExpectations)
-            ? child.result.failedExpectations
-            : [];
-          if (child.result.status === 'failed') {
-            failures.push({
-              path: 'Suite teardown',
-              title: childPath.join(' › '),
-              expectations: suiteFailures.length > 0 ? suiteFailures : [{ message: 'Suite failed without a failure message.' }],
-              href: null,
-              duration: null
-            });
-          }
-          visit(child, childPath);
-        } else if (child.type === 'spec') {
-          var result = child.result;
-          if (normalizeStatus(result.status) === 'failed') {
-            var expectations = Array.isArray(result.failedExpectations) ? result.failedExpectations : [];
-            failures.push({
-              path: suitePath.join(' › ') || 'Spec failure',
-              title: result.description,
-              expectations: expectations.length > 0 ? expectations : [{ message: 'Spec failed without a failure message.' }],
-              href: null,
-              duration: result.duration
-            });
-          }
-        }
-      }
-    }
-    visit(root, []);
-    return failures;
-  }
-
-  function renderLiveFailures(failures) {
-    if (!failures || failures.length === 0) return '';
-    return renderFailures({ failures: failures });
+  function renderLiveSuites(liveSpec) {
+    return renderSpecRows(null, true, liveSpec);
   }
 
   function renderSpecList(analysis) {
-    var htmlParts = [];
-    for (var i = 0; i < root.children.length; i++) {
-      var child = root.children[i];
-      if (child.type === 'suite') {
-        var rendered = renderSuite(child, [], 0, analysis);
-        if (rendered) htmlParts.push(rendered);
-      } else if (child.type === 'spec') {
-        var specPath = [child.result.description];
-        htmlParts.push('<section class="testify-suite"><ul class="testify-specs">' +
-          renderSpecRow({
-            result: child.result,
-            suitePath: [],
-            path: specPath,
-            href: hrefWithPath(specPath)
-          }) +
-        '</ul></section>');
-      }
-    }
-    if (htmlParts.length === 0) {
-      return '<div class="testify-empty">No specs ran.</div>';
-    }
-    return htmlParts.join('');
+    var rows = renderSpecRows(analysis, false, null);
+    return rows || '<div class="testify-empty">No specs ran.</div>';
   }
 
   function renderFailures(analysis) {
@@ -1832,7 +1839,6 @@ export function getTestRunReportScript(): string {
       var tab = closestDataElement(event.target, 'data-testify-tab', container);
       if (tab) {
         var tabName = tab.getAttribute('data-testify-tab');
-        if (!finished) liveActiveTab = tabName;
         activateTab(container, tabName);
         return;
       }
@@ -1857,6 +1863,7 @@ export function getTestRunReportScript(): string {
     activeTabName = 'specs';
     metricSort = { key: 'name', direction: 'asc' };
     var summary = renderSummary(doneResult, analysis);
+    var verdict = renderVerdict(analysis);
 
     var tabsHtml = '<nav class="testify-tabs" role="tablist" aria-label="Report views">' +
       '<button type="button" class="testify-tab" role="tab" data-testify-tab="specs" aria-selected="false" tabindex="-1">Spec list <span class="testify-tab__count">' + analysis.counts.total + '</span></button>' +
@@ -1869,7 +1876,8 @@ export function getTestRunReportScript(): string {
 
     container.innerHTML = summary.html +
       '<div class="testify-toolbar">' + tabsHtml + '</div>' +
-      panelsHtml;
+      panelsHtml +
+      verdict;
     container.hidden = false;
 
     bindReportInteractions(container);
@@ -1887,16 +1895,10 @@ export function getTestRunReportScript(): string {
     var percent = totalDefined > 0 ? Math.min(100, (executed / totalDefined) * 100) : 0;
     var suitesHtml = renderLiveSuites(liveSpec);
     var liveSuitesHtml = suitesHtml ? '<div class="testify-live-suites">' + suitesHtml + '</div>' : '';
-    var failures = collectLiveFailures();
-    var activeTab = liveActiveTab === 'specs' ? 'specs' : 'failures';
     var toolbarHtml = '<div class="testify-toolbar"><nav class="testify-tabs" role="tablist" aria-label="Report views">' +
       '<button type="button" class="testify-tab" role="tab" data-testify-tab="specs" aria-selected="false" tabindex="-1">Spec list <span class="testify-tab__count">' + totalDefined + '</span></button>' +
-      '<button type="button" class="testify-tab testify-tab--failures" role="tab" data-testify-tab="failures" aria-selected="false" tabindex="-1">Failed specs <span class="testify-tab__count">' + failures.length + '</span></button>' +
     '</nav></div>';
-    var panelsHtml = '<div class="testify-panel" data-testify-panel="specs" role="tabpanel" hidden>' + liveSuitesHtml + '</div>' +
-      '<div class="testify-panel" data-testify-panel="failures" role="tabpanel" hidden>' +
-        (failures.length > 0 ? renderLiveFailures(failures) : '<div class="testify-empty">No failed specs yet.</div>') +
-      '</div>';
+    var panelsHtml = '<div class="testify-panel" data-testify-panel="specs" role="tabpanel" hidden>' + liveSuitesHtml + '</div>';
     container.innerHTML = '<div class="testify-running" role="status" aria-live="polite">' +
       '<div class="testify-running__row">' +
         '<p class="testify-running__title">Running specs…</p>' +
@@ -1908,7 +1910,7 @@ export function getTestRunReportScript(): string {
     panelsHtml;
     container.hidden = false;
     bindReportInteractions(container);
-    activateTab(container, activeTab);
+    activateTab(container, 'specs');
   }
 
   function scheduleLiveRender() {
@@ -1939,7 +1941,6 @@ export function getTestRunReportScript(): string {
       resetRun();
       totalDefined = payload && typeof payload.totalSpecsDefined === 'number' ? payload.totalSpecsDefined : 0;
       jasmineVersion = payload && payload.jasmineVersion ? payload.jasmineVersion : '';
-      liveActiveTab = 'failures';
       markRunning();
       return;
     }
@@ -1980,12 +1981,10 @@ export function getTestRunReportScript(): string {
       return;
     }
     if (name === 'jasmineDone') {
-      var selectedTab = liveActiveTab;
       finished = true;
       liveFrame = null;
       liveSpec = null;
-      renderReport(payload || {}, selectedTab);
-      liveActiveTab = null;
+      renderReport(payload || {}, null);
       return;
     }
   }

@@ -120,16 +120,32 @@ fs.writeFileSync(
   ) + '\n',
 );
 
-copyFile(
-  path.join(
-    buildDirectory,
-    'assets/favicon.ico',
-  ),
-  path.join(
-    distRoot,
-    'assets/favicon.ico',
-  ),
-);
+for (const assetFile of [
+  'favicon.ico',
+  'sticker_01_bug_pinch.png',
+  'sticker_02_thumbs_up_x.png',
+  'sticker_03_thinking.png',
+  'sticker_04_high_five.png',
+  'sticker_05_finger_gun.png',
+  'sticker_06_ok_hand.png',
+  'sticker_07_thumbs_up_front.png',
+  'sticker_08_confused_scratch.png',
+  'sticker_09_shaka.png',
+  'sticker_10_thumbs_up_side.png',
+]) {
+  copyFile(
+    path.join(
+      buildDirectory,
+      'assets',
+      assetFile,
+    ),
+    path.join(
+      distRoot,
+      'assets',
+      assetFile,
+    ),
+  );
+}
 
 for (const file of ['README.md', 'CHANGELOG.md', 'LICENSE']) {
   copyFile(

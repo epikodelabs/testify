@@ -18,15 +18,17 @@ describe('Browser test run page report', () => {
     expect(
       () => new Function(script), // NOSONAR - test evaluates generated browser script
     ).not.toThrow();
-    expect(script).toContain('collectLiveFailures');
-    expect(script).toContain('renderLiveFailures');
-    expect(script).toContain('liveActiveTab');
-    expect(script).toContain('Failed specs');
-    expect(script).toContain('No failed specs yet.');
     expect(script).toContain('function renderReport(doneResult, preferredTab)');
     expect(script).toContain("showMetricPanel(container, 'failed')");
-    expect(script).toContain("var activeTab = liveActiveTab === 'specs' ? 'specs' : 'failures';");
-    expect(script).toContain('data-testify-tab="failures"');
+    expect(script).not.toContain('liveActiveTab');
+    expect(script).not.toContain('testify-tab--failures');
+    expect(script).not.toContain('No failed specs yet.');
+    expect(script).not.toContain('data-testify-tab="failures"');
+    expect(script).not.toContain('data-testify-panel="failures"');
+    expect(script).toContain("activateTab(container, 'specs')");
+    expect(script).toContain('renderLiveSuites');
+    expect(script).toContain('testify-spec--');
+    expect(script).toContain('data-testify-tab="specs"');
     expect(script).toContain('data-testify-metric="');
     expect(script).toContain('data-testify-metric-panel');
     expect(script).toContain('data-testify-sort="');
@@ -38,6 +40,32 @@ describe('Browser test run page report', () => {
     expect(script).toContain("metricButton('excluded'");
     expect(script).toContain('renderMetricPanel');
     expect(script).toContain('toggleMetricSort');
+    expect(styles).toContain('.testify-verdict {');
+    expect(styles).toContain('.testify-verdict__art {');
+    expect(styles).toContain('.testify-verdict__caption {');
+    expect(script).toContain('VERDICT_ART');
+    expect(script).toContain('testify-verdict__art');
+    expect(script).toContain('group[Math.floor(Math.random() * group.length)]');
+    expect(script).toContain('illustration.caption');
+    expect(script).toContain('Up top! All green');
+    expect(script).toContain('Nailed it');
+    expect(script).toContain("Chef's kiss");
+    expect(script).toContain('Caught a bug');
+    expect(script).toContain('Where are the specs?');
+    expect(script).toContain('Nothing to run');
+    expect(script).toContain('data:image/png;base64,');
+  });
+
+  it('keeps category controls in the completed summary and shows failures while running', () => {
+    const script = getTestRunReportScript();
+    const styles = getTestRunPageStyles();
+
+    expect(styles).not.toContain('.testify-spec-filters');
+    expect(script).not.toContain('data-testify-spec-filter');
+    expect(script).not.toContain('specFilter');
+    expect(script).toContain("normalizeStatus(child.result.status) !== 'failed'");
+    expect(script).toContain("showMetricPanel(container, 'failed')");
+    expect(script).toContain('function renderSummary(doneResult, analysis)');
   });
 
   it('renders report events received from the isolated runtime iframe', () => {
