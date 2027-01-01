@@ -679,7 +679,9 @@ export class ViteJasmineRunner extends EventEmitter {
         }
         const resultCacheFilePath = this.resultCachePath ?? getActiveResultCachePath(outDir);
         this.resultCachePath = resultCacheFilePath;
-        setResultCacheDisplayPath(resultCacheFilePath);
+        setResultCacheDisplayPath(
+          fs.existsSync(resultCacheFilePath) ? resultCacheFilePath : null,
+        );
         this.resultCacheState = {
           outDir,
           filePath: resultCacheFilePath,

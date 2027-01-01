@@ -16,6 +16,9 @@ const ESCAPE_CHAR = String.fromCharCode(27);
 const ESCAPE_SEQUENCE_PREFIX = new RegExp(
   `^${ESCAPE_CHAR}(?:\\[[ -?]*[@-~]|[A-Za-z0-9])`,
 );
+const OSC_SEQUENCE = new RegExp(
+  `^${ESCAPE_CHAR}\\][^${ESCAPE_CHAR}\\x07]*(?:\\x07|${ESCAPE_CHAR}\\\\)`,
+);
 const CSI_SEQUENCE = new RegExp(`^${ESCAPE_CHAR}\\[([0-9]*)([AJKC])$`);
 
 /** A minimal ANSI screen: the exact escape vocabulary the live writers use. */
@@ -42,6 +45,11 @@ class VirtualScreen {
     while (index < data.length) {
       const char = data[index];
       if (char === ESCAPE_CHAR) {
+        const osc = OSC_SEQUENCE.exec(data.slice(index));
+        if (osc) {
+          index += osc[0].length;
+          continue;
+        }
         const match = ESCAPE_SEQUENCE_PREFIX.exec(
           data.slice(index),
         );
