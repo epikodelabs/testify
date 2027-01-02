@@ -107,6 +107,13 @@ export class ConsoleReporter {
   // Terminal panels reserve a small right margin to avoid Windows auto-wrap.
   // Keep every row calculation inside that actual outer frame width.
   private get lineWidth(): number { return Math.max(24, getMaxWidth() - 2); }
+
+  /** Width available inside a reporter panel, matching rich or plain framing. */
+  private panelBodyWidth(columns = getMaxWidth()): number {
+    const rich = this.showColors && supportsColor();
+    const width = Math.max(24, columns);
+    return rich ? panelContentWidth(columns) : Math.max(1, width - 7);
+  }
   private interruptHandlersRegistered: boolean = false;
   private interrupted = false;
   private orderedSuites: any[] | null = null;
@@ -126,6 +133,8 @@ export class ConsoleReporter {
   private appendedResultSuiteIds = new Set<string>();
   private resultTableUnavailable = false;
   private runCompleted = false;
+  private environmentPanelShown = false;
+  private browserPanelShown = false;
   private readonly usesDefaultPrint: boolean;
   private logLinkReplacement: { visible: string; linked: string } | null = null;
   private rawSpecDoneResults: any[] = [];
@@ -456,6 +465,7 @@ export class ConsoleReporter {
         userAgent
       };
     }
+    if (this.environmentPanelShown) this.printBrowserNotice();
   }
 
   /**
@@ -509,7 +519,7 @@ export class ConsoleReporter {
     this.buildSuiteTree(config);
     this.setupInterruptHandler();
 
-    this.printEnvironmentInfo();
+    this.printEnvironmentNotice();
     this.startResultView();
   }
 
@@ -1249,7 +1259,7 @@ export class ConsoleReporter {
     if (this.failureCount) counts.push(this.colored('brightRed', `${SYMBOLS.failed} ${this.failureCount}`));
     if (this.skippedSpecs.length) counts.push(this.colored('brightYellow', `${SYMBOLS.pending} ${this.skippedSpecs.length}`));
     const suffix = ` ${percent}%  ${counts.join('  ')}`;
-    const width = panelContentWidth(this.resultTableColumns);
+    const width = this.panelBodyWidth(this.resultTableColumns);
     const cells = Math.min(20, width - visibleWidth(label + suffix) - 1);
     let progress = `${label} ${percent}%`;
     if (visibleWidth(label + suffix) <= width) progress = label + suffix;
@@ -1354,7 +1364,7 @@ export class ConsoleReporter {
       : '';
     // Never exceed the Ink panel body: a Text node that lands past it is
     // wrapped, and this row is read back line by line, which drops the glyphs.
-    const contentWidth = panelContentWidth(this.resultTableColumns);
+    const contentWidth = this.panelBodyWidth(this.resultTableColumns);
     const availableName = Math.max(1, contentWidth - visibleWidth(suffix) - visibleWidth(symbols) - 1);
     const name = visibleWidth(this.suiteDisplayName(suite)) > availableName
       ? this.truncateString(this.suiteDisplayName(suite), availableName)
@@ -1725,6 +1735,21 @@ export class ConsoleReporter {
     return `${label.padEnd(12)} ${value}`;
   }
 
+  /** Print the environment panels once per session, including watch startup. */
+  printEnvironmentNotice(): void {
+    if (!this.environmentPanelShown) {
+      this.environmentPanelShown = true;
+      this.printEnvironmentInfo();
+    }
+    this.printBrowserNotice();
+  }
+
+  private printBrowserNotice(): void {
+    if (this.browserPanelShown || !this.envInfo?.userAgent) return;
+    this.browserPanelShown = true;
+    this.printUserAgentInfo(this.envInfo.userAgent);
+  }
+
   private printEnvironmentInfo() {
     if (!this.envInfo) this.envInfo = this.gatherEnvironmentInfo();
     const pairs: Array<[string, string, string, string]> = [
@@ -1764,7 +1789,6 @@ export class ConsoleReporter {
     lines.push(this.factRow('Directory', this.envInfo.cwd));
 
     this.print(renderTerminalPanel('ENVIRONMENT', lines, 'blue', this.showColors) + '\n');
-    if (this.envInfo.userAgent) this.printUserAgentInfo(this.envInfo.userAgent);
   }
 
   private detectBrowser(userAgent: string): { name: string; version: string } {
@@ -1878,7 +1902,7 @@ export class ConsoleReporter {
     // The Ink panel consumes two border columns and two padding columns.
     // Keep the suite glyph column on this same line rather than relying on
     // Ink's edge-of-cell wrapping behavior.
-    const contentWidth = panelContentWidth();
+    const contentWidth = this.panelBodyWidth();
     const visit = (suite: TestSuite, depth: number) => {
       const suiteSpecs = this.getSuiteSpecs(suite);
       const symbols = this.getSpecIndicators(suiteSpecs);

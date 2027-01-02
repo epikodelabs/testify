@@ -2,6 +2,33 @@ import http from 'node:http';
 import { WebSocketManager } from './websocket-manager';
 
 describe('WebSocketManager', () => {
+  it('emits userAgent details after updating the reporter', async () => {
+    const userAgent = jasmine.createSpy('userAgent');
+    const manager = new WebSocketManager(
+      { scanDir: async () => [] } as any,
+      { outDir: 'dist' } as any,
+      http.createServer(),
+      {
+        userAgent,
+        jasmineStarted() {},
+        suiteStarted() {},
+        specStarted() {},
+        specDone() {},
+        suiteDone() {},
+        jasmineDone() {},
+      } as any,
+    );
+    const emitted: unknown[] = [];
+    manager.on('userAgent', (value: unknown) => emitted.push(value));
+    const data = { userAgent: 'Chrome/120', orderedSuites: [], orderedSpecs: [] };
+
+    (manager as any).handleWebSocketMessage({ type: 'userAgent', data });
+
+    expect(userAgent).toHaveBeenCalledOnceWith(data, [], []);
+    expect(emitted).toEqual([data]);
+    await manager.cleanup();
+  });
+
   it('forwards Jasmine start metadata rather than the WebSocket envelope', async () => {
     const jasmineStarted = jasmine.createSpy('jasmineStarted');
     const manager = new WebSocketManager(

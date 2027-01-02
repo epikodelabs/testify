@@ -11,6 +11,32 @@ import { SYMBOLS } from './symbols';
 import { setAnsiMode } from './ansi-constants';
 
 describe('ConsoleReporter output sink', () => {
+  it('prints the environment panels once for watch-mode startup notices', () => {
+    const messages: string[] = [];
+    const reporter = new ConsoleReporter({
+      showColors: false,
+      print: (...args) => messages.push(args.join('')),
+    });
+
+    reporter.printEnvironmentNotice();
+    reporter.userAgent({
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0) Chrome/120.0.0.0 Safari/537.36',
+      appName: 'Netscape',
+      appVersion: '5.0',
+      platform: 'Win32',
+      vendor: 'Google Inc.',
+      language: 'en-US',
+      languages: ['en-US'],
+    }, undefined, undefined);
+    reporter.printEnvironmentNotice();
+    reporter.jasmineStarted({ totalSpecsDefined: 1 });
+
+    const output = messages.join('');
+    expect(output.match(/ENVIRONMENT/g) ?? []).toHaveSize(1);
+    expect(output.match(/BROWSER \/ NAVIGATOR/g) ?? []).toHaveSize(1);
+    expect(output.indexOf('ENVIRONMENT')).toBeLessThan(output.indexOf('BROWSER / NAVIGATOR'));
+  });
+
   it('uses the injected print sink for the completed run report', () => {
     const messages: string[] = [];
 
@@ -458,6 +484,44 @@ describe('ConsoleReporter output sink', () => {
       else process.env.NO_EMOJI = originalNoEmoji;
       if (originalNoColor === undefined) delete process.env.NO_COLOR;
       else process.env.NO_COLOR = originalNoColor;
+    }
+  });
+
+  it('keeps one space between ANSI-mode result markers and the right border', () => {
+    const messages: string[] = [];
+    const originalNoEmoji = process.env.NO_EMOJI;
+    const originalNoColor = process.env.NO_COLOR;
+    const originalColumns = process.stdout.columns;
+    Object.defineProperty(process.stdout, 'columns', { value: 80, configurable: true });
+    setAnsiMode();
+
+    try {
+      const reporter = new ConsoleReporter({
+        showColors: false,
+        print: (...args) => messages.push(args.join('')),
+      });
+      reporter.setCatalog({
+        suites: [{ id: 'suite1', description: 'sample suite', fullName: 'sample suite' }],
+        specs: [{ id: 'spec1', description: 'passes', fullName: 'sample suite passes', suiteId: 'suite1' }],
+      });
+      reporter.jasmineStarted({ totalSpecsDefined: 1 });
+      reporter.suiteStarted({ id: 'suite1', description: 'sample suite', fullName: 'sample suite' });
+      reporter.specStarted({ id: 'spec1', description: 'passes', fullName: 'sample suite passes' });
+      reporter.specDone({ id: 'spec1', status: 'passed', fullName: 'sample suite passes', duration: 1 });
+      reporter.suiteDone({ id: 'suite1', description: 'sample suite', failedExpectations: [] });
+      reporter.jasmineDone({ overallStatus: 'passed', totalTime: 5 });
+
+      const markerLine = messages.join('').split('\n')
+        .find((line) => line.includes('sample suite') && line.includes('1 spec')) ?? '';
+      expect(markerLine).toMatch(/\S \|$/);
+      expect(markerLine).not.toMatch(/\S {2,}\|$/);
+    } finally {
+      setAnsiMode(false);
+      if (originalNoEmoji === undefined) delete process.env.NO_EMOJI;
+      else process.env.NO_EMOJI = originalNoEmoji;
+      if (originalNoColor === undefined) delete process.env.NO_COLOR;
+      else process.env.NO_COLOR = originalNoColor;
+      Object.defineProperty(process.stdout, 'columns', { value: originalColumns, configurable: true });
     }
   });
 

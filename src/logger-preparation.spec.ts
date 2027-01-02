@@ -114,7 +114,7 @@ describe('Logger preparation pipeline', () => {
       expect(card).toContain('excluded-39.ts');
       // The abandoned live frame was erased and exactly one complete card was
       // printed at the flush boundary — no stacked duplicate frames.
-      expect(card.match(/Getting things ready/g) ?? []).toHaveSize(1);
+      expect(card.match(/GETTING THINGS READY/g) ?? []).toHaveSize(1);
     } finally {
       (globalThis as any).__testifySuppressLogs = previousSuppression;
       if (originalNoColor === undefined) delete process.env.NO_COLOR;
@@ -204,10 +204,10 @@ describe('Logger preparation pipeline', () => {
     ]);
 
     const initial = internal.renderPreparationPanel().replace(ANSI_FULL_REGEX, '');
-    expect(initial).toContain('PREPARING TEST ENVIRONMENT');
-    expect(initial).toContain('DISCOVER');
-    expect(initial).toContain('BUILD');
-    expect(initial).toContain('EXECUTE');
+    expect(initial).toContain('GETTING THINGS READY');
+    expect(initial).toContain('discover');
+    expect(initial).toContain('build');
+    expect(initial).toContain('run');
 
     logger.preparationStep('DISCOVER', 'Found test files.', true);
     logger.preparationStep('BUILD', 'Building test modules...');
@@ -334,7 +334,7 @@ describe('Logger preparation pipeline', () => {
     ]);
 
     const rendered = internal.renderPreparationPanel();
-    expect(rendered).toContain('[WARN]  DISCOVER');
+    expect(rendered).toContain('[WARN] discover');
     expectPanelText(rendered, 'No matching spec files found in src. Nothing to run.');
     expect(rendered).not.toContain('%warn%');
   });
@@ -359,19 +359,41 @@ describe('Logger redirected preparation output', () => {
     logger.preparationStep('EXECUTE', 'Starting browser test session...', true);
 
     const rendered = internal.renderPreparationPanel();
-    expect(rendered).toContain('PREPARING TEST ENVIRONMENT - HEADED - CHROME');
-    expect(rendered).toContain('[OK]  DISCOVER');
-    expect(rendered).toContain('[OK]  EXECUTE');
+    expect(rendered).toContain('GETTING THINGS READY - HEADED - CHROME');
+    expect(rendered).toContain('[OK]   discover');
+    expect(rendered).toContain('[OK]   run');
     expect(rendered).not.toContain('✓');
     expect(rendered).not.toContain('·');
     expect(rendered).toMatch(/^\+-+\+$/m);
-    expect(rendered).toContain('| PREPARING TEST ENVIRONMENT - HEADED - CHROME');
+    expect(rendered).toContain('| GETTING THINGS READY - HEADED - CHROME');
     expect(rendered).toMatch(/\+-+\+$/);
     expect(rendered).not.toContain('╭');
     expect(rendered).not.toContain('│');
     expect(rendered).not.toContain('─');
     expect(rendered).not.toContain('\x1b');
     expect(rendered).not.toContain('\r');
+    expect(/^[\x00-\x7F]*$/.test(rendered)).toBeTrue();
+  });
+
+  it('summarizes browser compatibility exclusions in plain preparation output', () => {
+    const logger = new Logger({ output: false });
+    const internal = logger as any;
+
+    logger.preparationStart('');
+    logger.preparationPlan([
+      { label: 'DISCOVER', message: 'Discover test files' },
+      { label: 'CONFIG', message: 'Prepare build configuration' },
+    ]);
+    logger.preparationStep('DISCOVER', 'looking for tests...');
+    logger.warn('Browser compatibility excluded 87 spec file(s) and 65 source file(s) from this browser run (36 via Node-only imports, 116 via Node-only globals).');
+    logger.preparationStep('DISCOVER', '29 specs, 35 sources', true);
+
+    const rendered = internal.renderPreparationPanel();
+    expect(rendered).toContain('[WARN] heads up    discover - browser check');
+    expect(rendered).toContain('skipped 87 specs & 65 sources');
+    expect(rendered).toContain('36 node imports - 116 node globals');
+    expect(rendered).not.toContain('Browser compatibility excluded');
+    expect(rendered).not.toContain('·');
     expect(/^[\x00-\x7F]*$/.test(rendered)).toBeTrue();
   });
 });
@@ -388,14 +410,14 @@ describe('Logger preparation failure signaling', () => {
       { label: 'BUILD', message: 'Build test modules' },
     ]);
 
-    expect(internal.renderPreparationPanel()).toContain('PREPARING TEST ENVIRONMENT');
+    expect(internal.renderPreparationPanel()).toContain('GETTING THINGS READY');
 
     logger.preparationStep('BUILD', 'Building test modules...');
     logger.error('%error% Preprocessing failed: SyntaxError: bad token\n    at build (file.ts:12:5)');
 
     const rendered = internal.renderPreparationPanel();
     expect(rendered).toContain('PREPARATION FAILED - HEADLESS - CHROME');
-    expect(rendered).not.toContain('PREPARING TEST ENVIRONMENT');
+    expect(rendered).not.toContain('GETTING THINGS READY');
     // Diagnostics sit below a section rule, separated from the step rows.
     expect((internal.preparationLines as string[]).includes('\uE000')).toBeTrue();
   });
@@ -505,7 +527,7 @@ describe('Logger preparation failure signaling', () => {
     // A hint must not fail the step it appears under.
     expect(internal.preparationItems.find((item: any) => item.label === 'BROWSER').status).toBe('running');
     expect(internal.renderPreparationPanel()).toContain('[TIP]');
-    expect(internal.renderPreparationPanel()).toContain('PREPARING TEST ENVIRONMENT');
+    expect(internal.renderPreparationPanel()).toContain('GETTING THINGS READY');
   });
 });
 
@@ -578,17 +600,19 @@ describe('Logger rich preparation card layout', () => {
       const rawRendered = (logger as any).renderPreparationPanel();
       const titleLine = rawRendered
         .split('\n')
-        .find((line: string) => line.includes('Getting things ready')) ?? '';
+        .find((line: string) => line.includes('GETTING THINGS READY')) ?? '';
       const instrumentLine = rawRendered
         .split('\n')
         .find((line: string) => line.includes('skipped (coverage off)')) ?? '';
       const rendered = rawRendered.replace(ANSI_FULL_REGEX, '');
       const lines = rendered.split('\n');
 
-      expect(lines[1]).toContain('Getting things ready');
+      expect(lines[1]).toContain('GETTING THINGS READY');
       expect(lines[1]).toContain('headless · chrome');
       expect(lines[2]).toMatch(/^├─+┤$/);
-      expect(titleLine).toContain('\x1b[90mheadless · chrome');
+      expect(lines[3]).toContain('!  discover');
+      expect(titleLine).toContain('GETTING THINGS READY');
+      expect(titleLine).toContain('38;2;212;159;90');
       expect(titleLine).not.toContain('\x1b[2;90m');
       expect(instrumentLine).toContain('\x1b[90m');
       expect(instrumentLine).not.toContain('\x1b[2;90m');

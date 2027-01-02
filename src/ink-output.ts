@@ -12,6 +12,7 @@ export interface InkTextStyle {
   backgroundColor?: string;
   bold?: boolean;
   dimColor?: boolean;
+  underline?: boolean;
 }
 
 const FOREGROUND: Readonly<Record<string, number>> = {
@@ -61,6 +62,24 @@ const BACKGROUND: Readonly<Record<string, number>> = {
  * Panels and live surfaces still belong to Ink; tiny fragments use ANSI
  * directly because reporters may style hundreds of them per test run.
  */
+function pushColorCode(
+  codes: number[],
+  color: string | undefined,
+  palette: Readonly<Record<string, number>>,
+  trueColorPrefix: 38 | 48,
+): void {
+  if (!color) return;
+  if (palette[color] !== undefined) {
+    codes.push(palette[color]);
+    return;
+  }
+  const hex = /^#([0-9a-f]{6})$/i.exec(color);
+  if (hex) {
+    const value = Number.parseInt(hex[1], 16);
+    codes.push(trueColorPrefix, 2, (value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff);
+  }
+}
+
 export function renderTerminalText(
   text: string,
   style: InkTextStyle = {},
@@ -70,12 +89,9 @@ export function renderTerminalText(
   const codes: number[] = [];
   if (style.bold) codes.push(1);
   if (style.dimColor) codes.push(2);
-  if (style.color && FOREGROUND[style.color] !== undefined) {
-    codes.push(FOREGROUND[style.color]);
-  }
-  if (style.backgroundColor && BACKGROUND[style.backgroundColor] !== undefined) {
-    codes.push(BACKGROUND[style.backgroundColor]);
-  }
+  if (style.underline) codes.push(4);
+  pushColorCode(codes, style.color, FOREGROUND, 38);
+  pushColorCode(codes, style.backgroundColor, BACKGROUND, 48);
 
   return codes.length > 0
     ? `\x1b[${codes.join(';')}m${text}\x1b[0m`
@@ -157,6 +173,13 @@ function renderPlainPanel(
   ].join('\n');
 }
 
+export interface TerminalPanelOptions {
+  borderStyle?: 'round' | 'single';
+  borderColor?: string;
+  titleColor?: string;
+  ruleColor?: string;
+}
+
 /** A compact Ink panel used for reporter milestones and result summaries. */
 export function renderTerminalPanel(
   title: string,
@@ -165,15 +188,21 @@ export function renderTerminalPanel(
   rich = supportsColor(),
   fullWidth = true,
   columns = getMaxWidth(),
+  options: TerminalPanelOptions = {},
 ): string {
   if (!rich || !supportsColor()) return renderPlainPanel(title, lines, fullWidth, columns);
 
+  const borderStyle = options.borderStyle ?? 'round';
+  const borderColor = options.borderColor ?? tone;
+  const titleColor = options.titleColor ?? tone;
+  const ruleColor = options.ruleColor ?? tone;
+  const isHexBorder = /^#[0-9a-f]{6}$/i.test(borderColor);
   const rendered = renderToString(
     createElement(
       Box,
       {
-        borderStyle: 'round',
-        borderColor: tone,
+        borderStyle,
+        ...(isHexBorder ? {} : { borderColor }),
         flexDirection: 'column',
         paddingX: 1,
         // Ink's declared width includes the border differently from our plain
@@ -181,7 +210,7 @@ export function renderTerminalPanel(
         // autowraps and invalidates cursor-up live footer updates.
         ...(fullWidth ? { width: columns - 7 } : {}),
       },
-      createElement(Text, { bold: true, color: tone }, title),
+      createElement(Text, { bold: true, color: titleColor }, title),
       ...wrapPanelRows(lines, panelContentWidth(columns)).map((line, index) =>
         createElement(Text, { key: index }, line),
       ),
@@ -196,10 +225,26 @@ export function renderTerminalPanel(
   );
   const connectedRule = renderTerminalText(
     `├${'─'.repeat(Math.max(1, panelWidth - 2))}┤`,
-    { color: tone },
+    { color: ruleColor },
   );
+  const colorBorderGlyph = (line: string): string => {
+    if (!isHexBorder) return line;
+    if (/^[┌╭─┐╮└╰┘╯]+$/.test(line)) {
+      return renderTerminalText(line, { color: borderColor });
+    }
+    const left = line[0];
+    const right = line[line.length - 1];
+    if ((left === '│' || left === '┃') && (right === '│' || right === '┃')) {
+      return (
+        renderTerminalText(left, { color: borderColor }) +
+        line.slice(1, -1) +
+        renderTerminalText(right, { color: borderColor })
+      );
+    }
+    return line;
+  };
   return renderedLines
-    .map((line) => line.includes(PANEL_RULE) ? connectedRule : line)
+    .map((line) => (line.includes(PANEL_RULE) ? connectedRule : colorBorderGlyph(line)))
     .join('\n');
 }
 

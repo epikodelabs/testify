@@ -96,6 +96,7 @@ export class WebSocketManager extends EventEmitter {
             message.data?.orderedSuites,
             message.data?.orderedSpecs,
           );
+          this.emit('userAgent', message.data);
           break;
 
         case 'jasmineStarted':

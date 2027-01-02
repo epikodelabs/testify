@@ -27,6 +27,7 @@ const LEADING_BADGE_PREFIX =
  * viewport guard in ink-output.ts).
  */
 const MIN_PREPARATION_VIEWPORT_ROWS = 12;
+const PREPARATION_LIGHT_BROWN = '#d49f5a';
 
 function areTestLogsSuppressed(): boolean {
   return (globalThis as any).__testifySuppressLogs === true;
@@ -570,10 +571,9 @@ export class Logger {
 
   private syncPreparationLines(): void {
     if (!this.preparationItems) return;
-    const rich = this.outputEnabled && process.stdout.isTTY && supportsColor();
     const diagnostics = this.preparationDiagnostics ?? [];
     this.preparationLines = [
-      ...(rich ? [PANEL_RULE] : []),
+      PANEL_RULE,
       ...this.preparationItems.map((item) => this.renderPreparationItem(item)),
       ...(diagnostics.length > 0 ? [PANEL_RULE] : []),
       ...diagnostics.flatMap((diagnostic) =>
@@ -669,12 +669,12 @@ export class Logger {
 
     if (diagnostic.severity === 'hint') {
       const symbol = rich
-        ? renderTerminalText('↳', { color: 'yellow' })
+        ? renderTerminalText('↳', { color: PREPARATION_LIGHT_BROWN })
         : '[TIP]';
       const lines = diagnostic.message.split('\n').filter(Boolean);
       const body = lines.length > 0 ? lines : [''];
       return body.map((line, index) => {
-        const text = rich ? renderTerminalText(line, { color: 'yellow' }) : line;
+        const text = rich ? renderTerminalText(line, { color: PREPARATION_LIGHT_BROWN }) : line;
         return index === 0
           ? `${symbol}  ${text}`
           : `${' '.repeat(rich ? 3 : symbol.length + 2)}${text}`;
@@ -685,7 +685,7 @@ export class Logger {
     const symbol = rich
       ? renderTerminalText(isError ? '×' : '!', {
           bold: true,
-          color: isError ? 'redBright' : 'yellow',
+          color: isError ? 'redBright' : PREPARATION_LIGHT_BROWN,
         })
       : isError
         ? '[ERROR]'
@@ -699,7 +699,7 @@ export class Logger {
     const label = rich
       ? renderTerminalText(labelText, {
           bold: true,
-          color: isError ? 'redBright' : 'yellow',
+          color: isError ? 'redBright' : PREPARATION_LIGHT_BROWN,
         })
       : '';
     const displayStepLabel = diagnostic.stepLabel
@@ -725,7 +725,7 @@ export class Logger {
           ? `${displayStepLabel} · ${line}`
           : `${context}${line}`;
         const headline = rich
-          ? renderTerminalText(headlineText, { bold: true, color: isError ? 'redBright' : 'yellow' })
+          ? renderTerminalText(headlineText, { bold: true, color: isError ? 'redBright' : PREPARATION_LIGHT_BROWN })
           : headlineText;
         return label
           ? `${symbol}  ${label} ${headline}`
@@ -741,10 +741,10 @@ export class Logger {
 
     if (diagnostic.hint) {
       const hintSymbol = rich
-        ? renderTerminalText('↳', { color: 'yellow' })
+        ? renderTerminalText('↳', { color: PREPARATION_LIGHT_BROWN })
         : '->';
       const hintText = rich
-        ? renderTerminalText(`tip: ${diagnostic.hint}`, { color: 'yellow' })
+        ? renderTerminalText(`tip: ${diagnostic.hint}`, { color: PREPARATION_LIGHT_BROWN })
         : `Hint: ${diagnostic.hint}`;
       rendered.push(`${detailIndent}${hintSymbol}  ${hintText}`);
     }
@@ -754,8 +754,7 @@ export class Logger {
 
   /**
    * Formats single-line browser compatibility exclusion summaries into a
-   * scannable three-row block in rich terminals while leaving plain output
-   * and custom multi-line messages untouched.
+   * scannable block while leaving custom multi-line messages untouched.
    */
   private formatRichCompatibilityWarning(
     diagnostic: PreparationDiagnostic,
@@ -764,7 +763,7 @@ export class Logger {
     detailIndent: string,
     rich: boolean,
   ): string[] | null {
-    if (!rich || diagnostic.severity !== 'warning') return null;
+    if (diagnostic.severity !== 'warning') return null;
     if (diagnostic.message.includes('\n')) return null;
 
     const match =
@@ -780,33 +779,59 @@ export class Logger {
     const stepLabel = diagnostic.stepLabel
       ? this.formatRichStepLabel(diagnostic.stepLabel)
       : '';
+    const parts = rawBreakdown
+      ? rawBreakdown
+          .split(',')
+          .map((part) =>
+            part
+              .trim()
+              .replace(/\bvia\s+/i, '')
+              .replace(/\bNode-only\b/i, 'node'),
+          )
+          .filter(Boolean)
+      : [];
+    const skippedText = `skipped ${specCount} ${specLabel} & ${srcCount} ${srcLabel}`;
+
+    if (!rich) {
+      const plainSymbol = '[WARN]'.padEnd(6);
+      const plainLabel = 'heads up'.padEnd(11);
+      const prefix = `${plainSymbol} ${plainLabel} `;
+      const indent = ' '.repeat(prefix.length);
+      const headlineText = stepLabel ? `${stepLabel} - browser check` : 'browser check';
+      const rows = [
+        `${prefix}${headlineText}`,
+        `${indent}${skippedText}`,
+      ];
+      if (parts.length > 0) rows.push(`${indent}${parts.join(' - ')}`);
+      return rows;
+    }
+
     const headlineText = stepLabel
       ? `${stepLabel} · browser check`
       : 'browser check';
 
     const rows = [
-      `${symbol}  ${label} ${renderTerminalText(headlineText, { bold: true, color: 'yellow' })}`,
-      `${detailIndent}${renderTerminalText(`skipped ${specCount} ${specLabel} & ${srcCount} ${srcLabel}`, { color: 'yellow' })}`,
+      `${symbol}  ${label} ${renderTerminalText(headlineText, { bold: true, color: 'white' })}`,
+      `${detailIndent}${renderTerminalText(skippedText, { color: PREPARATION_LIGHT_BROWN })}`,
     ];
 
-    if (rawBreakdown) {
-      const parts = rawBreakdown
-        .split(',')
-        .map((part) =>
-          part
-            .trim()
-            .replace(/\bvia\s+/i, '')
-            .replace(/\bNode-only\b/i, 'node'),
-        )
-        .filter(Boolean);
-      if (parts.length > 0) {
-        rows.push(
-          `${detailIndent}${renderTerminalText(parts.join(' · '), { color: 'gray', dimColor: true })}`,
-        );
-      }
+    if (parts.length > 0) {
+      rows.push(
+        `${detailIndent}${renderTerminalText(parts.join(' · '), { color: 'gray' })}`,
+      );
     }
 
     return rows;
+  }
+
+  private formatRichPreparationMessage(message: string): string {
+    return message
+      .replace(/https?:\/\/[^\s)]+/g, (url) =>
+        renderTerminalText(url, { color: 'cyan', underline: true }),
+      )
+      .replace(/(\([^)]+\))/g, (note) =>
+        renderTerminalText(note, { color: 'gray' }),
+      );
   }
 
   private formatRichStepLabel(label: string): string {
@@ -839,7 +864,7 @@ export class Logger {
     const colors: Partial<Record<PreparationStatus, InkTextStyle['color']>> = {
       running: 'cyan',
       complete: 'green',
-      warning: 'yellow',
+      warning: PREPARATION_LIGHT_BROWN,
       failed: 'red',
       skipped: 'gray',
       pending: 'gray',
@@ -848,31 +873,34 @@ export class Logger {
       bold: item.status === 'running' || item.status === 'failed',
       color: colors[item.status],
     }) : symbols[item.status];
-    const displayLabel = rich ? this.formatRichStepLabel(item.label) : item.label;
+    const displayLabel = this.formatRichStepLabel(item.label);
     const labelText = displayLabel.padEnd(11);
-    const label = rich ? renderTerminalText(labelText, {
+    if (!rich) {
+      return `${symbol.padEnd(6)} ${labelText} ${item.message}`;
+    }
+    const label = renderTerminalText(labelText, {
       bold: item.status === 'running' || item.status === 'failed',
       color: item.status === 'running'
         ? 'cyan'
         : item.status === 'warning'
-          ? 'yellow'
+          ? PREPARATION_LIGHT_BROWN
           : item.status === 'failed'
             ? 'red'
-            : item.status === 'skipped' || item.status === 'pending'
-              ? 'gray'
-              : undefined,
+            : 'gray',
       dimColor: item.status === 'pending',
-    }) : labelText;
-    const message = rich ? renderTerminalText(item.message, {
-      color: item.status === 'pending' || item.status === 'skipped'
-        ? 'gray'
-        : item.status === 'warning'
-          ? 'yellow'
-          : item.status === 'failed'
-            ? 'red'
-            : undefined,
-      dimColor: item.status === 'pending',
-    }) : item.message;
+    });
+    const message = item.status === 'complete'
+      ? this.formatRichPreparationMessage(item.message)
+      : renderTerminalText(item.message, {
+          color: item.status === 'pending' || item.status === 'skipped'
+            ? 'gray'
+            : item.status === 'warning'
+              ? PREPARATION_LIGHT_BROWN
+              : item.status === 'failed'
+                ? 'red'
+                : undefined,
+          dimColor: item.status === 'pending',
+        });
     return `${symbol}  ${label} ${message}`;
   }
 
@@ -939,9 +967,9 @@ export class Logger {
           .map(part => part.trim())
           .join(' - ');
     const heading = rich
-      ? failed ? 'Hit a snag setting up' : 'Getting things ready'
-      : failed ? 'PREPARATION FAILED' : 'PREPARING TEST ENVIRONMENT';
-    const tone = failed ? 'red' : 'magenta';
+      ? failed ? 'HIT A SNAG SETTING UP' : 'GETTING THINGS READY'
+      : failed ? 'PREPARATION FAILED' : 'GETTING THINGS READY';
+    const tone = failed ? 'red' : PREPARATION_LIGHT_BROWN;
     const title = context
       ? rich
         ? this.formatRichPreparationTitle(heading, context, tone)
@@ -961,12 +989,20 @@ export class Logger {
       );
     }
 
+    const frameColor = tone;
     return renderTerminalPanel(
       title,
       this.preparationLines ?? [],
       tone,
       true,
       true,
+      getMaxWidth(),
+      {
+        borderStyle: 'round',
+        borderColor: frameColor,
+        titleColor: frameColor,
+        ruleColor: frameColor,
+      },
     );
   }
 
@@ -978,13 +1014,14 @@ export class Logger {
     const budget = Math.max(1, getMaxWidth() - 11);
     const minGap = 2;
     const gap = budget - heading.length - context.length;
+    const headingColor = tone;
     const coloredContext = renderTerminalText(context, {
       color: 'gray',
     });
     if (gap >= minGap) {
-      return `${renderTerminalText(heading, { bold: true, color: tone })}${' '.repeat(gap)}${coloredContext}`;
+      return `${renderTerminalText(heading, { bold: true, color: headingColor })}${' '.repeat(gap)}${coloredContext}`;
     }
-    return `${renderTerminalText(heading, { bold: true, color: tone })}  ${renderTerminalText('·', { color: 'gray', dimColor: true })}  ${coloredContext}`;
+    return `${renderTerminalText(heading, { bold: true, color: headingColor })}  ${renderTerminalText('·', { color: 'gray' })}  ${coloredContext}`;
   }
 
   private errorPrefix(): string {

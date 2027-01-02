@@ -1105,6 +1105,9 @@ export class BrowserRunner extends EventEmitter {
     logger.preparationStep('HMR', RunnerMessages.startingHmrWatcher());
 
     this.webSocketManager = new WebSocketManager(this.fileDiscovery, this.config, server, this.consoleReporter);
+    this.webSocketManager.once('userAgent', () => {
+      this.consoleReporter.printEnvironmentNotice();
+    });
     this.hmrManager = new HmrManager(this.fileDiscovery, this.config, this.viteConfigBuilder, this.viteCache, {
       selectedSpecFiles: this.selectedSpecFiles,
     });

@@ -131,8 +131,19 @@ function buildWrapEntries(line: string): WrapEntry[] {
       active.length = 0;
       continue;
     }
-    for (const code of codes) {
-      const sequence = `\x1b[${code}m`;
+    for (let index = 0; index < codes.length; index++) {
+      const code = codes[index];
+      let fullCode = code;
+      if ((code === '38' || code === '48') && index + 1 < codes.length) {
+        if (codes[index + 1] === '5' && index + 2 < codes.length) {
+          fullCode = `${code};5;${codes[index + 2]}`;
+          index += 2;
+        } else if (codes[index + 1] === '2' && index + 4 < codes.length) {
+          fullCode = `${code};2;${codes[index + 2]};${codes[index + 3]};${codes[index + 4]}`;
+          index += 4;
+        }
+      }
+      const sequence = `\x1b[${fullCode}m`;
       if (!active.includes(sequence)) active.push(sequence);
     }
   }
