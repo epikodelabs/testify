@@ -425,7 +425,7 @@ export const ProcessLockMessages = {
 
 };
 
-// ─── ts-jasmine-cli.ts ────────────────────────────────────────────────────────
+// ─── jasmine-cli.ts ───────────────────────────────────────────────────────────
 
 export const JasmineCLIMessages = {
   unknownCommand: (command: string) =>

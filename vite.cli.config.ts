@@ -39,7 +39,7 @@ export default defineConfig({
     minify: false,
     chunkSizeWarningLimit: 5000,
     rollupOptions: {
-      input: path.resolve(configDirectory, './src/ts-jasmine-cli.ts'),
+      input: path.resolve(configDirectory, './src/jasmine-cli.ts'),
       output: {
         entryFileNames: 'bin/jasmine',
         format: 'es',

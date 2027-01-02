@@ -56,7 +56,7 @@ export class JasmineConsoleReporter implements jasmine.CustomReporter {
   private usesDefaultOutput = true;
 
   randomSeedReproductionCmd(seed: number | string) {
-    // Must match the flags ts-jasmine-cli actually parses: --random is a
+    // Must match the flags jasmine-cli actually parses: --random is a
     // boolean flag and --seed takes the number as its value.
     return 'jasmine --random --seed=' + seed;
   }

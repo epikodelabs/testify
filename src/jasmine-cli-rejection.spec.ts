@@ -7,7 +7,7 @@ describe('standalone Jasmine process-error handling', () => {
       fs.readFileSync(
         path.resolve(
           process.cwd(),
-          'src/ts-jasmine-cli.ts',
+          'src/jasmine-cli.ts',
         ),
         'utf8',
       );
@@ -40,7 +40,7 @@ describe('standalone Jasmine process-error handling', () => {
       fs.readFileSync(
         path.resolve(
           process.cwd(),
-          'src/ts-jasmine-cli.ts',
+          'src/jasmine-cli.ts',
         ),
         'utf8',
       );
