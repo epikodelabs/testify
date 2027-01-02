@@ -416,9 +416,11 @@ export function resolveTypeScriptAlias(
         )
       : '';
     for (const target of rule.targets) {
-      const substituted = target.includes('*')
-        ? target.replace('*', matched)
-        : target;
+      const starIndex = target.indexOf('*');
+      const substituted =
+        starIndex === -1
+          ? target
+          : `${target.slice(0, starIndex)}${matched}${target.slice(starIndex + 1)}`;
       const resolved = resolveFileCandidate(
         path.resolve(tsconfig.pathsBaseDir, substituted),
       );

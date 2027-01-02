@@ -41,9 +41,11 @@ describe('Node TypeScript runtime', () => {
       );
       const valueFile = path.join(root, 'src', 'value.ts');
       const nestedIndex = path.join(root, 'src', 'nested', 'index.ts');
+      const specialFile = path.join(root, 'src', '$&.ts');
       const importer = path.join(root, 'src', 'spec.ts');
       fs.writeFileSync(valueFile, 'export const value = 1;\n');
       fs.writeFileSync(nestedIndex, 'export const nested = 1;\n');
+      fs.writeFileSync(specialFile, 'export const special = 1;\n');
       fs.writeFileSync(importer, '');
 
       expect(
@@ -53,6 +55,13 @@ describe('Node TypeScript runtime', () => {
           path.join(root, 'tsconfig.json'),
         ),
       ).toBe(valueFile);
+      expect(
+        resolveTypeScriptAlias(
+          '@app/$&',
+          importer,
+          path.join(root, 'tsconfig.json'),
+        ),
+      ).toBe(specialFile);
       expect(resolveTypeScriptAlias('@app/nested', importer, null)).toBe(
         nestedIndex,
       );
