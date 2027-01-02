@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.69 - 2027-01-02
+
+- Browser test report now shows running suites and failures live, defaults to failed specs, and adds sortable summary metrics and verdict stickers.
+- Browser runs are skipped when cached results are current, cached Node runs improved, and cached replay reports current elapsed time.
+- Result cache now stores a compact dependency graph shared with inspection.
+- Browser Jasmine runtime now runs in a hidden iframe, isolated from the page.
+- Replaced `tsx` with Node module hooks and Oxc.
+- Fixed oversized Jeronimo strings being truncated and normalized skipped-test reporting in summaries.
+- Refreshed the CLI preparation card layout.
+
 ## 1.0.66 - 2026-12-29
 
 - Browser test pages and the CLI now communicate using the Jeronimo binary format, including support for very large values.
